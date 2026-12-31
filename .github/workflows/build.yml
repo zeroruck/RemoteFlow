@@ -1,0 +1,74 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Ad-hoc arm64 app and mic add-on
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          swift --version
+          uname -m
+          xcodebuild -version
+
+      - name: Test core engine
+        run: swift test --package-path SiriRemoteCore
+
+      - name: Build downloadable packages
+        run: |
+          chmod +x dist/package-ci.sh mic/setup/build.sh app/build.sh app/create_app_bundle.sh
+          HYPERVIBE_BUILD_NUMBER="${{ github.run_number }}" \
+            dist/package-ci.sh "$PWD/dist/build/ci"
+
+      - name: Upload Actions artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RemoteFlow-arm64
+          path: |
+            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip
+            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip.sha256
+            dist/build/ci/RemoteFlow-Mic-arm64.zip
+            dist/build/ci/RemoteFlow-Mic-arm64.zip.sha256
+          if-no-files-found: error
+
+      - name: Publish fork prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="gen2-preview"
+          cat > /tmp/gen2-preview-notes.md <<'EOF'
+Ad-hoc signed Apple silicon builds from this fork, with 2nd-generation Lightning Siri Remote (A2540, product 0x0314) support.
+
+These zips are not Developer ID signed or notarized. After download:
+
+1. Remove quarantine: `xattr -dr com.apple.quarantine /path/to/RemoteFlow.app` and the same for the unzipped RemoteFlow Mic.app.
+2. Move RemoteFlow.app to Applications, open it, then re-grant Accessibility and Input Monitoring.
+3. Optional mic: install Apple PacketLogger from Additional Tools for Xcode into Applications, then open RemoteFlow Mic.app and choose Install.
+
+The microphone path is verified on 3rd-generation hardware upstream; 2nd-generation voice frames are expected to match but have not been hardware-tested in this fork.
+EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "RemoteFlow gen-2 preview" --notes-file /tmp/gen2-preview-notes.md --prerelease
+          else
+            gh release create "$TAG" --title "RemoteFlow gen-2 preview" --notes-file /tmp/gen2-preview-notes.md --prerelease --target "${{ github.sha }}"
+          fi
+          gh release upload "$TAG" \
+            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip \
+            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip.sha256 \
+            dist/build/ci/RemoteFlow-Mic-arm64.zip \
+            dist/build/ci/RemoteFlow-Mic-arm64.zip.sha256 \
+            --clobber

@@ -1,8 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-identity=${REMOTE_FLOW_SIGN_IDENTITY:?Set the Developer ID Application signing identity}
+identity=${REMOTE_FLOW_SIGN_IDENTITY:?Set the Developer ID Application signing identity, or - for an ad-hoc CI build}
 [[ $(uname -m) == arm64 ]] || exit 1
+adhoc=0
+if [[ "$identity" == "-" || "${REMOTE_FLOW_ADHOC:-}" == "1" ]]; then
+    adhoc=1
+    identity="-"
+fi
 stage=$(mktemp -d /private/tmp/RemoteFlowMic.XXXXXXXX)
 app="$stage/RemoteFlow Mic.app"
 res="$app/Contents/Resources"
@@ -11,9 +16,11 @@ if [[ -n "${1:-}" ]]; then
     src=$1
 else
     src="$stage/src"
-    mkdir "$src"
+    mkdir -p "$src/SiriRemoteCore/Sources/SiriRemoteCore"
     find mic -type f \( -name '*.swift' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.plist' \) \
         -print0 | tar -cf - --null -T - | tar -xf - -C "$src"
+    cp SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift \
+        "$src/SiriRemoteCore/Sources/SiriRemoteCore/"
     export HYPERVIBE_OPUS_PREFIX
     export HYPERVIBE_BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-4}"
     HYPERVIBE_OPUS_PREFIX=$(bash dist/build-opus.sh)
@@ -39,16 +46,31 @@ cp "$src/mic/captured/srm_captured" "$src/mic/router/srm_router" mic/setup/apply
     mic/captured/au.holodata.SiriRemoteMic.captured.plist LICENSE NOTICE \
     mic/driver/vendor/BlackHole-LICENSE.txt mic/router/Opus-LICENSE.txt "$res/"
 ditto "$src/mic/driver/SiriRemoteMic.driver" "$res/SiriRemoteMic.driver"
+sign_component() {
+    if (( adhoc )); then
+        codesign --force --options runtime --sign - "$1"
+    else
+        codesign --force --timestamp --options runtime --sign "$identity" "$1"
+    fi
+    codesign --verify --strict --deep "$1"
+}
 for component in "$res/srm_captured" "$res/srm_router" "$res/SiriRemoteMic.driver"; do
-    codesign --force --timestamp --options runtime --sign "$identity" "$component"
-    codesign --verify --strict --deep "$component"
+    sign_component "$component"
 done
-codesign -dv "$res/srm_captured" 2>&1 | sed -n 's/^TeamIdentifier=//p' > "$res/Team.txt"
-grep -Eq '^[A-Z0-9]{10}$' "$res/Team.txt"
+if (( adhoc )); then
+    printf 'ADHOCBUILD\n' > "$res/Team.txt"
+else
+    codesign -dv "$res/srm_captured" 2>&1 | sed -n 's/^TeamIdentifier=//p' > "$res/Team.txt"
+    grep -Eq '^[A-Z0-9]{10}$' "$res/Team.txt"
+fi
 for binary in "$res/srm_captured" "$res/srm_router" "$res/SiriRemoteMic.driver/Contents/MacOS/SiriRemoteMic"; do
     if otool -L "$binary" | grep -Eq '(/opt/|/usr/local/|/Users/)'; then exit 1; fi
 done
-codesign --force --timestamp --options runtime --sign "$identity" "$app"
+if (( adhoc )); then
+    codesign --force --options runtime --sign - "$app"
+else
+    codesign --force --timestamp --options runtime --sign "$identity" "$app"
+fi
 codesign --verify --deep --strict --verbose=2 "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/RemoteFlow-Mic-arm64.zip"
 echo "$stage"

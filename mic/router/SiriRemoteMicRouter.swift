@@ -108,15 +108,20 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
         func property(_ key: String) -> AnyObject? {
             IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
         }
-        guard property("ProductID") as? Int == 789,
-              let vendor = property("VendorID") as? Int, vendor == 0x004C || vendor == 0x05AC,
+        func intProperty(_ key: String) -> Int? {
+            if let value = property(key) as? Int { return value }
+            return (property(key) as? NSNumber)?.intValue
+        }
+        guard let productID = intProperty("ProductID"),
+              SiriRemoteIdentity.isAluminumProductID(productID),
+              let vendor = intProperty("VendorID"), SiriRemoteIdentity.isAppleVendor(vendor),
               let product = property("Product") as? String, !product.isEmpty,
               let raw = property("DeviceAddress") as? String,
               let address = VoiceFrameParser.address(raw) else { continue }
         remotes[address] = product
     }
     guard remotes.count == 1, let (address, product) = remotes.first else {
-        throw RouterError.runtime("connect exactly one third-generation Siri Remote")
+        throw RouterError.runtime("connect exactly one Siri Remote (2nd-generation Lightning or 3rd-generation USB-C)")
     }
     return VoiceFrameParser(remoteProduct: product, remoteAddress: address)
     #endif

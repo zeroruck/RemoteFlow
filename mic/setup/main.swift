@@ -20,9 +20,13 @@ func apply(_ operation: String) throws {
     let path = Bundle.main.bundlePath
     let team = try String(contentsOf: Bundle.main.url(forResource: "Team", withExtension: "txt")!,
                           encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-    guard team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
+    let adhoc = team == "ADHOCBUILD"
+    guard adhoc || team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
         throw CocoaError(.fileReadCorruptFile)
     }
+    let requirement = adhoc
+        ? "identifier \"io.github.josssphzhou.RemoteFlow.Mic\""
+        : "identifier \"io.github.josssphzhou.RemoteFlow.Mic\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
     let shell = """
         set -eu
         umask 077
@@ -30,7 +34,7 @@ func apply(_ operation: String) throws {
         trap '/bin/rm -rf "$stage"' EXIT
         /usr/bin/ditto \(quote(path)) "$stage/Setup.app"
         cd "$stage/Setup.app"
-        /usr/bin/codesign --verify --deep --strict -R='identifier "io.github.josssphzhou.RemoteFlow.Mic" and anchor apple generic and certificate leaf[subject.OU] = "\(team)" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' .
+        /usr/bin/codesign --verify --deep --strict -R='\(requirement)' .
         /bin/bash Contents/Resources/apply.sh \(operation)
         """
     let command = "/bin/bash -c " + quote(shell)
@@ -65,8 +69,8 @@ if cli {
     var options = [installed ? tr("Update", "更新") : tr("Install", "安装"), tr("Cancel", "取消")]
     if installed { options.append(tr("Uninstall", "卸载")) }
     let choice = alert("Siri Remote Mic", tr(
-        "Adds a Mac audio input for the USB-C Siri Remote. While an app uses this input, a system service temporarily enables live Bluetooth diagnostics and runs Apple PacketLogger. It can see other Bluetooth traffic. RemoteFlow keeps no raw logs. Audio will briefly pause during setup.",
-        "为 USB-C 遥控器添加音频输入。应用使用此输入期间，系统服务临时开启蓝牙实时诊断并运行 Apple PacketLogger，可能读到其他蓝牙通信。RemoteFlow 不保存原始记录。安装和卸载会短暂中断音频。"), options)
+        "Adds a Mac audio input for the Lightning or USB-C Siri Remote. While an app uses this input, a system service temporarily enables live Bluetooth diagnostics and runs Apple PacketLogger. It can see other Bluetooth traffic. RemoteFlow keeps no raw logs. Audio will briefly pause during setup.",
+        "为 Lightning 或 USB-C 遥控器添加音频输入。应用使用此输入期间，系统服务临时开启蓝牙实时诊断并运行 Apple PacketLogger，可能读到其他蓝牙通信。RemoteFlow 不保存原始记录。安装和卸载会短暂中断音频。"), options)
     if choice == 1 { exit(0) }
     operation = choice == 2 ? "--remove" : "--install"
 }

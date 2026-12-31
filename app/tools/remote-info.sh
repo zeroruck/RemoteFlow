@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Report everything macOS will tell us about the paired 3rd-gen Siri Remote.
+# Report everything macOS will tell us about the paired Siri Remote.
 #
 # Works in the NORMAL paired state — no unpairing, no CoreBluetooth, no elevated
 # privileges. The microphone is not obtainable on macOS (see
@@ -13,7 +13,8 @@
 set -uo pipefail
 
 SERIAL="${SIRIREMOTE_SERIAL:-C08RQGMC2330}"
-PRODUCT_ID=789   # 0x0315
+# 788 = 0x0314 Lightning (A2540); 789 = 0x0315 USB-C (A2854).
+PRODUCT_IDS="${SIRIREMOTE_PRODUCT_IDS:-788 789}"
 
 bt_block() {
     system_profiler SPBluetoothDataType 2>/dev/null \
@@ -31,7 +32,7 @@ if [ "${1:-}" = "--battery" ]; then
     exit 0
 fi
 
-echo "=========== Siri Remote (3rd gen) ==========="
+echo "=========== Siri Remote (2nd/3rd gen) ==========="
 echo "  serial / name    : $SERIAL"
 
 BATT=$(bt_field "Battery Level")
@@ -54,15 +55,15 @@ fi
 echo
 echo "  HID interfaces exposed by macOS:"
 ioreg -a -w0 -l -c IOHIDInterface 2>/dev/null > /tmp/.remote_hid.plist
-python3 - "$PRODUCT_ID" <<'PY'
+python3 - $PRODUCT_IDS <<'PY'
 import plistlib, sys
-pid = int(sys.argv[1])
+pids = {int(arg) for arg in sys.argv[1:]}
 rows = set()
 def walk(n):
     if isinstance(n, dict):
         # Only take nodes that carry a Transport: the others are duplicate
         # parent/child entries without report-size detail.
-        if (n.get('ProductID') == pid and n.get('PrimaryUsage') is not None
+        if (n.get('ProductID') in pids and n.get('PrimaryUsage') is not None
                 and n.get('Transport')):
             rows.add((n.get('Transport'), n.get('PrimaryUsagePage'), n.get('PrimaryUsage'),
                       n.get('MaxInputReportSize'), n.get('MaxFeatureReportSize')))

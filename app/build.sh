@@ -65,6 +65,7 @@ SWIFT_FILES=(
     "../SiriRemoteCore/Sources/SiriRemoteCore/MappingEngine.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Controller.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Placeholder.swift"
+    "../SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift"
 )
 
 # Find SDK path

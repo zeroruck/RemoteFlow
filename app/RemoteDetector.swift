@@ -34,15 +34,7 @@ class RemoteDetector {
     private var processedDeviceKeys: Set<String> = []
     private let processingQueue = DispatchQueue(label: "com.hypervibe.deviceProcessing")
     
-    private let appleVendorID: Int = 0x004C
-    
-    // Known Siri Remote / Apple TV Remote product IDs
-    private let knownProductIDs: [Int] = [
-        0x0221, 0x0255, 0x0266, 0x0267, 0x0269,
-        0x0C4E, 0x0C4F, 0x030D, 0x030E,
-        0x0315  // 3rd-gen Siri Remote (A2843, USB-C). HID name is the serial number,
-                // not "Siri Remote", so it must be matched by product ID here.
-    ]
+    private let appleVendorID: Int = SiriRemoteIdentity.appleVendorID
     
     init(deviceCallback: @escaping (IOHIDDevice?) -> Void) {
         self.deviceCallback = deviceCallback
@@ -148,29 +140,30 @@ class RemoteDetector {
         }
     }
     
+    private func hidInt(_ device: IOHIDDevice, _ key: String) -> Int? {
+        if let value = IOHIDDeviceGetProperty(device, key as CFString) as? Int {
+            return value
+        }
+        return (IOHIDDeviceGetProperty(device, key as CFString) as? NSNumber)?.intValue
+    }
+
     private func isSiriRemote(_ device: IOHIDDevice) -> Bool {
-        guard let vendorID = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int,
-              vendorID == appleVendorID else { return false }
-        
-        if let productID = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int,
-           knownProductIDs.contains(productID) {
-            return true
-        }
-        
-        if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
-            let name = productName.lowercased()
-            return name.contains("remote") || name.contains("siri") || name.contains("apple tv")
-        }
-        
-        return false
+        let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? -1
+        let productID = hidInt(device, kIOHIDProductIDKey)
+        let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
+        return SiriRemoteIdentity.isSiriRemote(
+            vendorID: vendorID,
+            productID: productID,
+            productName: productName
+        )
     }
     
     func handleDeviceAdded(_ device: IOHIDDevice) {
         guard isSiriRemote(device) else { return }
         
         // Get device properties (safe to read from any thread)
-        let vendorID = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int ?? 0
-        let productID = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int ?? 0
+        let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? 0
+        let productID = hidInt(device, kIOHIDProductIDKey) ?? 0
         
         // Create a key based on vendor+product to group all HID interfaces from the same physical device
         // A single Siri Remote may expose multiple HID interfaces (buttons, touch, etc.)
@@ -212,8 +205,8 @@ class RemoteDetector {
         guard isSiriRemote(device) else { return }
         
         // Get device properties (safe to read from any thread)
-        let vendorID = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int ?? 0
-        let productID = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int ?? 0
+        let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? 0
+        let productID = hidInt(device, kIOHIDProductIDKey) ?? 0
         
         // Create the same key based on vendor+product
         let deviceKey = "\(vendorID):\(productID)"

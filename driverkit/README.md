@@ -28,7 +28,7 @@ microphone result and not something administrator/root permission bypasses.
 
 The personality matches only the tested remote's audio HID surface:
 
-- Apple vendor ID `76`, product ID `789`;
+- Apple vendor ID `76`, product ID `788` (2nd-gen Lightning) or `789` (3rd-gen USB-C);
 - primary usage page `0x0C`, usage `0x04`, corresponding to the IORegistry node previously
   enumerated as Bluetooth HID interface 5. The BLE `IOHIDInterface` provider does not expose a
   matchable `bInterfaceNumber`, so the personality does not rely on it.

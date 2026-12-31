@@ -42,6 +42,7 @@ build_router() {
         -framework AVFoundation -framework IOKit \
         ../OpusVoiceDecoder.swift VoiceFrameParser.swift PklgTailReader.swift \
         MonitorPlayer.swift SiriRemoteMicRouter.swift \
+        ../../SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift \
         "$writer" MonitorAudioRing.o \
         -o "$output"
 }
