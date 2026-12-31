@@ -10,7 +10,8 @@ permissions:
 jobs:
   build:
     name: Ad-hoc arm64 app and mic add-on
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
