@@ -13,7 +13,7 @@ concurrency:
 jobs:
   core:
     name: Core engine (SwiftPM tests)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain
@@ -25,7 +25,7 @@ jobs:
 
   app:
     name: App (compiles and links)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       # The app is compiled straight with swiftc (no Xcode project) and links the private
