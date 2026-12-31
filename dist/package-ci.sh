@@ -9,10 +9,7 @@ APP_VERSION="${HYPERVIBE_VERSION:-0.1.0}"
 BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-1}"
 ASSET_VERSION="${REMOTE_FLOW_ASSET_VERSION:-0.1.0-gen2}"
 
-if [ "$(uname -m)" != "arm64" ]; then
-    echo "REFUSED: CI packages are Apple-silicon only" >&2
-    exit 2
-fi
+export HYPERVIBE_ARCH=arm64
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

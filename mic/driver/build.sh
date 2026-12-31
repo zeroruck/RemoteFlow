@@ -13,6 +13,7 @@ CAPTURE_STAGE="$(mktemp -d "${TMPDIR:-/private/tmp}/srm-probe.XXXXXXXX")"
 trap 'rmdir "$CAPTURE_STAGE" 2>/dev/null || true' EXIT
 CAPTURE_APP="$CAPTURE_STAGE/SiriRemoteMicCaptureTest.app"
 MACOS_MIN="${HYPERVIBE_MACOS_MIN:-13.0}"
+ARCH="${HYPERVIBE_ARCH:-$(uname -m)}"
 DRIVER_VERSION="${HYPERVIBE_VERSION:-0.1.0}"
 BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-1}"
 # Optional stable signing identity for the capture-test app (keeps its microphone TCC grant across
@@ -43,6 +44,7 @@ cp CaptureTest-Info.plist "$CAPTURE_APP/Contents/Info.plist"
         "$DRIVER/Contents/Info.plist"
 
 clang -bundle -O2 \
+    -arch "$ARCH" \
     -Wall -Wextra -Werror \
     -isysroot "$SDK" \
     -mmacosx-version-min="$MACOS_MIN" \
@@ -51,19 +53,19 @@ clang -bundle -O2 \
     -framework CoreFoundation -framework CoreAudio -framework Accelerate \
     -o "$DRIVER/Contents/MacOS/$EXE"
 
-clang -O2 -Wall -Wextra -Werror srm_test_writer.c -o srm_test_writer
-clang -O2 -Wall -Wextra -Werror srm_capture_test.c \
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_test_writer.c -o srm_test_writer
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_capture_test.c \
     -framework CoreFoundation -framework CoreAudio \
     -o "$CAPTURE_APP/Contents/MacOS/SiriRemoteMicCaptureTest"
-clang -O2 -Wall -Wextra -Werror srm_usage_monitor.c \
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_usage_monitor.c \
     -framework CoreFoundation -framework CoreAudio \
     -o srm_usage_monitor
-clang -O2 -Wall -Wextra -Werror srm_notify_listener.c -o srm_notify_listener
-clang -O2 -Wall -Wextra -Werror -DSRM_OFFLINE_TEST \
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_notify_listener.c -o srm_notify_listener
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" -DSRM_OFFLINE_TEST \
     srm_driver_contract_test.c ../router/SiriRemoteMicRingWriter.c \
     -framework CoreFoundation -framework CoreAudio \
     -o srm_driver_contract_test
-clang -O2 -Wall -Wextra -Werror -isysroot "$SDK" srm_io_sim.c \
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" -isysroot "$SDK" srm_io_sim.c \
     -framework CoreFoundation -framework CoreAudio \
     -o srm_io_sim
 
@@ -83,9 +85,13 @@ rm -rf SiriRemoteMicCaptureTest.app
 mv "$CAPTURE_APP" .
 echo "✓ built $DRIVER"
 codesign -dv "$DRIVER" 2>&1 | grep -E 'Identifier|Signature' || true
-"./srm_driver_contract_test" "$DRIVER/Contents/MacOS/$EXE"
-# coreaudiod-style IO simulation (~9 s, 3 phases): proves ReadInput continuity, idempotency
-# under a second client, resync recovery, no full-scale garbage, the device clock rate, AND the
-# isolation of the legacy built-in ring while remote data is absent.
-"./srm_io_sim" "$DRIVER/Contents/MacOS/$EXE"
+if [ "$ARCH" = "$(uname -m)" ]; then
+    "./srm_driver_contract_test" "$DRIVER/Contents/MacOS/$EXE"
+    # coreaudiod-style IO simulation (~9 s, 3 phases): proves ReadInput continuity, idempotency
+    # under a second client, resync recovery, no full-scale garbage, the device clock rate, AND the
+    # isolation of the legacy built-in ring while remote data is absent.
+    "./srm_io_sim" "$DRIVER/Contents/MacOS/$EXE"
+else
+    echo "skipping driver runtime tests while cross-compiling $ARCH on $(uname -m)"
+fi
 echo "system install remains fail-closed in ./install.sh; do not bypass without explicit approval"

@@ -2,7 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 identity=${REMOTE_FLOW_SIGN_IDENTITY:?Set the Developer ID Application signing identity, or - for an ad-hoc CI build}
-[[ $(uname -m) == arm64 ]] || exit 1
+# Shipping artifacts are arm64. An Intel Mac may cross-compile them for CI.
+export HYPERVIBE_ARCH="${HYPERVIBE_ARCH:-arm64}"
+[[ "$HYPERVIBE_ARCH" == arm64 ]] || exit 1
 adhoc=0
 if [[ "$identity" == "-" || "${REMOTE_FLOW_ADHOC:-}" == "1" ]]; then
     adhoc=1

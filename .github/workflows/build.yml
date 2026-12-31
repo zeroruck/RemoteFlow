@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     name: Ad-hoc arm64 app and mic add-on
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,7 @@ jobs:
           swift --version
           uname -m
           xcodebuild -version
+          echo "Cross-compiling arm64 artifacts on an Intel runner because hosted Apple-silicon runners were unavailable."
 
       - name: Test core engine
         run: swift test --package-path SiriRemoteCore
@@ -27,7 +28,7 @@ jobs:
       - name: Build downloadable packages
         run: |
           chmod +x dist/package-ci.sh mic/setup/build.sh app/build.sh app/create_app_bundle.sh
-          HYPERVIBE_BUILD_NUMBER="${{ github.run_number }}" \
+          HYPERVIBE_ARCH=arm64 HYPERVIBE_BUILD_NUMBER="${{ github.run_number }}" \
             dist/package-ci.sh "$PWD/dist/build/ci"
 
       - name: Upload Actions artifacts

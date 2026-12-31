@@ -79,8 +79,8 @@ fi
 
 echo "Using SDK: $SDK_PATH"
 
-# Detect architecture
-ARCH=$(uname -m)
+# Detect architecture. CI can force arm64 when cross-compiling on an Intel Mac.
+ARCH="${HYPERVIBE_ARCH:-$(uname -m)}"
 if [ "$ARCH" == "arm64" ]; then
     TARGET="arm64-apple-macosx13.0"
 else
@@ -93,6 +93,7 @@ echo "Building for: $TARGET"
 # into the Swift binary: C owns the C11 atomics of the shared-memory ABI (see
 # mic/router/SiriRemoteMicRingWriter.c for the pattern this follows).
 clang -c -O2 -Wall -Wextra -Werror \
+    -arch "$ARCH" \
     -isysroot "$SDK_PATH" \
     -mmacosx-version-min=13.0 \
     BuiltinMicRingWriter.c \
