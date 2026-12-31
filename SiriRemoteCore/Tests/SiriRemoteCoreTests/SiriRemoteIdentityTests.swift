@@ -92,10 +92,10 @@ final class SiriRemoteIdentityTests: XCTestCase {
         XCTAssertFalse(
             SiriRemoteIdentity.isSiriRemote(
                 vendorID: 0x004C,
-                productID: 0x0269,
-                productName: "Magic Mouse",
+                productID: 0x0267,
+                productName: "Magic Keyboard",
                 primaryUsagePage: 0x01,
-                primaryUsage: 0x02
+                primaryUsage: 0x06
             )
         )
     }
