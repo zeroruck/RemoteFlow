@@ -30,7 +30,11 @@ APP_ZIP="$OUT/RemoteFlow-${ASSET_VERSION}-arm64.zip"
 ditto -c -k --sequesterRsrc --keepParent "$ROOT/app/RemoteFlow.app" "$APP_ZIP"
 
 echo "→ building RemoteFlow Mic.app"
-MIC_STAGE=$(REMOTE_FLOW_SIGN_IDENTITY=- REMOTE_FLOW_ADHOC=1 bash "$ROOT/mic/setup/build.sh")
+MIC_STAGE=$(REMOTE_FLOW_SIGN_IDENTITY=- REMOTE_FLOW_ADHOC=1 bash "$ROOT/mic/setup/build.sh" | tail -n 1)
+[ -d "$MIC_STAGE/RemoteFlow Mic.app" ] || {
+    echo "mic setup did not produce a staging directory: $MIC_STAGE" >&2
+    exit 1
+}
 MIC_ZIP="$OUT/RemoteFlow-Mic-arm64.zip"
 cp "$MIC_STAGE/RemoteFlow-Mic-arm64.zip" "$MIC_ZIP"
 
