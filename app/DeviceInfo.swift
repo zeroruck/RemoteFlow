@@ -63,7 +63,7 @@ final class DeviceInfo: ObservableObject {
     @Published private(set) var updatedAt: Date?
     @Published private(set) var refreshing: Bool = false
 
-    /// Apple vendor / aluminium Siri Remote products (Lightning 0x0314 and USB-C 0x0315).
+    /// Apple vendor / clickpad Siri Remote products (0x0314, 0x0315, 0x0316).
     private static let vendor = SiriRemoteIdentity.appleVendorID
 
     private var timer: Timer?
@@ -143,7 +143,14 @@ final class DeviceInfo: ObservableObject {
                     for (deviceName, raw) in group {
                         guard let d = raw as? [String: Any] else { continue }
                         let pid = d["device_productID"] as? String ?? ""
-                        guard SiriRemoteIdentity.isAluminumProductID(pid) else { continue }
+                        let vendor = d["device_vendorID"] as? String ?? ""
+                        let vendorID = SiriRemoteIdentity.parseProductID(vendor) ?? -1
+                        let productID = SiriRemoteIdentity.parseProductID(pid)
+                        guard SiriRemoteIdentity.isSiriRemote(
+                            vendorID: vendorID == -1 ? SiriRemoteIdentity.appleVendorID : vendorID,
+                            productID: productID,
+                            productName: deviceName
+                        ) else { continue }
                         var info = BTInfo()
                         info.name = deviceName
                         if let b = d["device_batteryLevelMain"] as? String {
@@ -164,25 +171,42 @@ final class DeviceInfo: ObservableObject {
     /// Enumerate the remote's HID interfaces directly (no subprocess).
     private static func readInterfaces() -> [Interface] {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        let matching = SiriRemoteIdentity.aluminumProductIDs.sorted().map { productID in
-            [
-                kIOHIDVendorIDKey: vendor,
-                kIOHIDProductIDKey: productID,
-            ] as [String: Any]
-        }
+        let matching: [[String: Any]] = [
+            [kIOHIDVendorIDKey: SiriRemoteIdentity.appleVendorID],
+            [kIOHIDVendorIDKey: SiriRemoteIdentity.appleUSBVendorID],
+        ]
         IOHIDManagerSetDeviceMatchingMultiple(manager, matching as CFArray)
 
         guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return [] }
 
         func int(_ d: IOHIDDevice, _ key: String) -> Int? {
-            (IOHIDDeviceGetProperty(d, key as CFString) as? NSNumber)?.intValue
+            if let value = IOHIDDeviceGetProperty(d, key as CFString) as? Int { return value }
+            return (IOHIDDeviceGetProperty(d, key as CFString) as? NSNumber)?.intValue
+        }
+
+        var acceptedKeys = Set<String>()
+        for d in devices {
+            let vendorID = int(d, kIOHIDVendorIDKey) ?? -1
+            let productID = int(d, kIOHIDProductIDKey)
+            let name = IOHIDDeviceGetProperty(d, kIOHIDProductKey as CFString) as? String
+            if SiriRemoteIdentity.isSiriRemote(
+                vendorID: vendorID,
+                productID: productID,
+                productName: name,
+                primaryUsagePage: int(d, kIOHIDPrimaryUsagePageKey),
+                primaryUsage: int(d, kIOHIDPrimaryUsageKey)
+            ) {
+                acceptedKeys.insert("\(vendorID):\(productID ?? 0)")
+            }
         }
 
         var seen = Set<Interface>()
         for d in devices {
-            guard
-                let up = int(d, kIOHIDPrimaryUsagePageKey),
-                let u  = int(d, kIOHIDPrimaryUsageKey)
+            let vendorID = int(d, kIOHIDVendorIDKey) ?? -1
+            let productID = int(d, kIOHIDProductIDKey) ?? 0
+            guard acceptedKeys.contains("\(vendorID):\(productID)"),
+                  let up = int(d, kIOHIDPrimaryUsagePageKey),
+                  let u  = int(d, kIOHIDPrimaryUsageKey)
             else { continue }
             let transport = (IOHIDDeviceGetProperty(d, kIOHIDTransportKey as CFString) as? String) ?? "—"
             seen.insert(Interface(transport: transport,

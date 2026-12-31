@@ -2,10 +2,14 @@ import Foundation
 
 /// HID identity for Apple Siri Remotes that RemoteFlow can drive.
 ///
-/// The 2nd-generation Lightning remote (A2540) reports product `0x0314` (788).
-/// The 3rd-generation USB-C remote (A2854) reports product `0x0315` (789).
-/// Both advertise the unit serial as the HID product name, so matching has to
-/// use the product ID rather than a "Siri Remote" name string.
+/// Confirmed clickpad product IDs:
+/// - 2nd-generation Lightning (A2540): Bluetooth HID `0x0314` (788)
+/// - 3rd-generation USB-C (A2854): Bluetooth HID `0x0315` (789)
+/// - 4th-generation USB-C (A3592): USB `0x0316` (790) on The Apple Wiki;
+///   Bluetooth HID is treated as the same ID, with a capability fallback if a
+///   newer remote reports a different product ID. Aluminium remotes advertise
+///   the unit serial as the HID product name, so matching cannot rely on a
+///   "Siri Remote" name string.
 public enum SiriRemoteIdentity {
     public static let appleVendorID = 0x004C
     public static let appleUSBVendorID = 0x05AC
@@ -14,6 +18,9 @@ public enum SiriRemoteIdentity {
     public static let gen2ProductID = 0x0314
     /// 3rd-generation USB-C Siri Remote (A2854).
     public static let gen3ProductID = 0x0315
+    /// 4th-generation USB-C Siri Remote (A3592). USB PID confirmed; Bluetooth
+    /// HID is expected to use the same value.
+    public static let gen4ProductID = 0x0316
 
     /// Older Apple TV / Siri Remote product IDs already recognised by the detector.
     public static let legacyProductIDs: Set<Int> = [
@@ -22,12 +29,16 @@ public enum SiriRemoteIdentity {
     ]
 
     /// Aluminium clickpad remotes that share the same HID and voice layout.
-    public static let aluminumProductIDs: Set<Int> = [
+    public static let clickpadProductIDs: Set<Int> = [
         gen2ProductID,
         gen3ProductID,
+        gen4ProductID,
     ]
 
-    public static let knownProductIDs: Set<Int> = legacyProductIDs.union(aluminumProductIDs)
+    /// Kept for call sites that previously meant gen-2/gen-3 only.
+    public static let aluminumProductIDs: Set<Int> = clickpadProductIDs
+
+    public static let knownProductIDs: Set<Int> = legacyProductIDs.union(clickpadProductIDs)
 
     public static func isAppleVendor(_ vendorID: Int) -> Bool {
         vendorID == appleVendorID || vendorID == appleUSBVendorID
@@ -38,7 +49,11 @@ public enum SiriRemoteIdentity {
     }
 
     public static func isAluminumProductID(_ productID: Int) -> Bool {
-        aluminumProductIDs.contains(productID)
+        clickpadProductIDs.contains(productID)
+    }
+
+    public static func isClickpadProductID(_ productID: Int) -> Bool {
+        clickpadProductIDs.contains(productID)
     }
 
     /// Parse a product ID from IORegistry integers or `system_profiler` strings
@@ -60,15 +75,51 @@ public enum SiriRemoteIdentity {
         return isAluminumProductID(productID)
     }
 
-    /// Detector rule: Apple vendor plus a known product ID, or a fallback name
-    /// match for remotes whose HID product string still contains "remote"/"siri".
-    public static func isSiriRemote(vendorID: Int, productID: Int?, productName: String?) -> Bool {
-        guard vendorID == appleVendorID else { return false }
-        if let productID, isKnownProductID(productID) {
+    public static func isClickpadProductID(_ raw: String) -> Bool {
+        isAluminumProductID(raw)
+    }
+
+    /// HID usages that distinguish a Siri Remote from Magic Keyboard / Trackpad /
+    /// Mouse interfaces. Used when the product ID is unknown.
+    public static func isDistinctiveRemoteUsage(page: Int, usage: Int?) -> Bool {
+        switch page {
+        case 0xFF00:
+            return usage == 0x0B
+        case 0x0C:
+            return usage == 0x04 || usage == 0x109
+        case 0x20:
             return true
+        default:
+            return false
         }
+    }
+
+    public static func looksLikeRemoteName(_ productName: String?) -> Bool {
         guard let productName else { return false }
         let name = productName.lowercased()
         return name.contains("remote") || name.contains("siri") || name.contains("apple tv")
+    }
+
+    /// Detector rule: Apple vendor plus a known product ID, a remote-like name,
+    /// or a distinctive Siri Remote HID usage for an unknown newer product ID.
+    public static func isSiriRemote(
+        vendorID: Int,
+        productID: Int?,
+        productName: String?,
+        primaryUsagePage: Int? = nil,
+        primaryUsage: Int? = nil
+    ) -> Bool {
+        guard isAppleVendor(vendorID) else { return false }
+        if let productID, isKnownProductID(productID) {
+            return true
+        }
+        if looksLikeRemoteName(productName) {
+            return true
+        }
+        if let primaryUsagePage,
+           isDistinctiveRemoteUsage(page: primaryUsagePage, usage: primaryUsage) {
+            return true
+        }
+        return false
     }
 }

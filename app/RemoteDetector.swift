@@ -33,15 +33,22 @@ class RemoteDetector {
     // A single physical Siri Remote may expose multiple HID interfaces, but we only want to process one
     private var processedDeviceKeys: Set<String> = []
     private let processingQueue = DispatchQueue(label: "com.hypervibe.deviceProcessing")
+    // Product keys accepted by a known ID, name, or distinctive remote usage.
+    // Sibling HID interfaces of the same remote are then accepted even if their
+    // own usage page is generic (consumer buttons, digitizer).
+    private var acceptedRemoteKeys: Set<String> = []
     
-    private let appleVendorID: Int = SiriRemoteIdentity.appleVendorID
+    private let appleVendorIDs: [Int] = [
+        SiriRemoteIdentity.appleVendorID,
+        SiriRemoteIdentity.appleUSBVendorID,
+    ]
     
     init(deviceCallback: @escaping (IOHIDDevice?) -> Void) {
         self.deviceCallback = deviceCallback
     }
     
     func startDetection() {
-        rmDebug(String(format: "🛰 starting HID detection (vendor=0x%X)", appleVendorID))
+        rmDebug("🛰 starting HID detection (Apple Bluetooth/USB vendors)")
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         guard let manager = manager else {
             rmDebug("⚠️ IOHIDManagerCreate returned nil")
@@ -52,12 +59,15 @@ class RemoteDetector {
         // The Siri Remote A1513 exposes 3 HID interfaces (consumer, game controls, vendor),
         // and the singular variant with vendor-only matching does not enumerate them on
         // recent macOS BLE HID stacks.
-        var matchingDicts: [[String: Any]] = [
-            [kIOHIDVendorIDKey: appleVendorID, kIOHIDPrimaryUsagePageKey: 0x0C],   // Consumer Page
-            [kIOHIDVendorIDKey: appleVendorID, kIOHIDPrimaryUsagePageKey: 0x0D],   // Digitizer / Game Controls
-            [kIOHIDVendorIDKey: appleVendorID, kIOHIDPrimaryUsagePageKey: 0xFF00], // Apple vendor-defined
-            [kIOHIDVendorIDKey: appleVendorID, kIOHIDPrimaryUsagePageKey: 0x01],   // Generic Desktop (kept for keyboards/trackpads)
-        ]
+        var matchingDicts: [[String: Any]] = []
+        for vendorID in appleVendorIDs {
+            matchingDicts.append(contentsOf: [
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x0C],   // Consumer Page
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x0D],   // Digitizer / Game Controls
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0xFF00], // Apple vendor-defined
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x01],   // Generic Desktop (kept for keyboards/trackpads)
+            ])
+        }
         // Gen-3 exposes two additional HID-over-GATT report characteristics as usage-page 0x20
         // interfaces (AppleEmbeddedBluetoothInfrared / AppleEmbeddedBluetoothRadio). They are not
         // needed for normal button/cursor operation, so only seize them during microphone/report
@@ -72,10 +82,12 @@ class RemoteDetector {
            CommandLine.arguments.contains("--activate-mic") ||
            CommandLine.arguments.contains("--native-ptt") ||
            CommandLine.arguments.contains("--direct-ptt") {
-            matchingDicts.append([
-                kIOHIDVendorIDKey: appleVendorID,
-                kIOHIDPrimaryUsagePageKey: 0x20,
-            ])
+            for vendorID in appleVendorIDs {
+                matchingDicts.append([
+                    kIOHIDVendorIDKey: vendorID,
+                    kIOHIDPrimaryUsagePageKey: 0x20,
+                ])
+            }
         }
         IOHIDManagerSetDeviceMatchingMultiple(manager, matchingDicts as CFArray)
 
@@ -115,6 +127,7 @@ class RemoteDetector {
         }
         currentDevice = nil
         processedDeviceKeys.removeAll()
+        acceptedRemoteKeys.removeAll()
         connectedDeviceCount = 0
         deviceCallback?(nil)
     }
@@ -127,16 +140,19 @@ class RemoteDetector {
         }
         rmDebug("🛰 enumeration found \(deviceSet.count) HID device(s) matching filter")
         for device in deviceSet {
-            let v = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int ?? -1
-            let p = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int ?? -1
+            let v = hidInt(device, kIOHIDVendorIDKey) ?? -1
+            let p = hidInt(device, kIOHIDProductIDKey) ?? -1
             let n = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? "?"
-            let pup = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int ?? -1
-            let pu  = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int ?? -1
+            let pup = hidInt(device, kIOHIDPrimaryUsagePageKey) ?? -1
+            let pu  = hidInt(device, kIOHIDPrimaryUsageKey) ?? -1
             rmDebug(String(format: "🛰 candidate vendor=0x%X product=0x%X usagePage=0x%X usage=0x%X name=%@",
                            v, p, pup, pu, n))
             if isSiriRemote(device) {
-                handleDeviceAdded(device)
+                rememberRemote(device)
             }
+        }
+        for device in deviceSet where isSiriRemote(device) {
+            handleDeviceAdded(device)
         }
     }
     
@@ -147,18 +163,41 @@ class RemoteDetector {
         return (IOHIDDeviceGetProperty(device, key as CFString) as? NSNumber)?.intValue
     }
 
+    private func deviceKey(for device: IOHIDDevice) -> String {
+        let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? 0
+        let productID = hidInt(device, kIOHIDProductIDKey) ?? 0
+        return "\(vendorID):\(productID)"
+    }
+
+    private func rememberRemote(_ device: IOHIDDevice) {
+        acceptedRemoteKeys.insert(deviceKey(for: device))
+    }
+
     private func isSiriRemote(_ device: IOHIDDevice) -> Bool {
         let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? -1
         let productID = hidInt(device, kIOHIDProductIDKey)
         let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
-        return SiriRemoteIdentity.isSiriRemote(
+        if SiriRemoteIdentity.isSiriRemote(
             vendorID: vendorID,
             productID: productID,
-            productName: productName
-        )
+            productName: productName,
+            primaryUsagePage: hidInt(device, kIOHIDPrimaryUsagePageKey),
+            primaryUsage: hidInt(device, kIOHIDPrimaryUsageKey)
+        ) {
+            rememberRemote(device)
+            return true
+        }
+        return acceptedRemoteKeys.contains(deviceKey(for: device))
     }
     
     func handleDeviceAdded(_ device: IOHIDDevice) {
+        handleDeviceAdded(device, attachSiblings: true)
+    }
+
+    private func handleDeviceAdded(_ device: IOHIDDevice, attachSiblings: Bool) {
+        if attachSiblings, isSiriRemote(device) {
+            attachSiblingInterfaces(of: device)
+        }
         guard isSiriRemote(device) else { return }
         
         // Get device properties (safe to read from any thread)
@@ -219,6 +258,7 @@ class RemoteDetector {
             guard self.processedDeviceKeys.contains(deviceKey) else { return }
             
             self.processedDeviceKeys.remove(deviceKey)
+            self.acceptedRemoteKeys.remove(deviceKey)
             self.connectedDeviceCount = max(0, self.connectedDeviceCount - 1)
             
             if self.connectedDeviceCount == 0 {
@@ -229,6 +269,17 @@ class RemoteDetector {
                     self.deviceCallback?(nil)
                 }
             }
+        }
+    }
+
+    /// After a distinctive interface identifies an unknown remote, attach the
+    /// sibling button/touch interfaces that would not match on usage alone.
+    private func attachSiblingInterfaces(of device: IOHIDDevice) {
+        guard let manager = manager,
+              let deviceSet = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return }
+        let key = deviceKey(for: device)
+        for sibling in deviceSet where deviceKey(for: sibling) == key && sibling != device {
+            handleDeviceAdded(sibling, attachSiblings: false)
         }
     }
 }

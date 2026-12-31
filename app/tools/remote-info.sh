@@ -13,8 +13,8 @@
 set -uo pipefail
 
 SERIAL="${SIRIREMOTE_SERIAL:-C08RQGMC2330}"
-# 788 = 0x0314 Lightning (A2540); 789 = 0x0315 USB-C (A2854).
-PRODUCT_IDS="${SIRIREMOTE_PRODUCT_IDS:-788 789}"
+# 788 = 0x0314 Lightning (A2540); 789 = 0x0315 USB-C (A2854); 790 = 0x0316 4th-gen (A3592).
+PRODUCT_IDS="${SIRIREMOTE_PRODUCT_IDS:-788 789 790}"
 
 bt_block() {
     system_profiler SPBluetoothDataType 2>/dev/null \
@@ -32,7 +32,7 @@ if [ "${1:-}" = "--battery" ]; then
     exit 0
 fi
 
-echo "=========== Siri Remote (2nd/3rd gen) ==========="
+echo "=========== Siri Remote (2nd/3rd/4th gen) ==========="
 echo "  serial / name    : $SERIAL"
 
 BATT=$(bt_field "Battery Level")
