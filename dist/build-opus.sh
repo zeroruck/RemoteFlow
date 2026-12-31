@@ -55,6 +55,19 @@ echo "→ building static libopus for macOS $MACOS_MIN" >&2
 /bin/mkdir -p "$WORK"
 /usr/bin/tar -xzf "$ARCHIVE" -C "$WORK" --strip-components 1
 
+HOST_ARCH="$(uname -m)"
+CONFIGURE_HOST_ARGS=()
+if [ "$ARCH" != "$HOST_ARCH" ]; then
+    case "$ARCH" in
+        arm64) CONFIGURE_HOST_ARGS+=(--host=aarch64-apple-darwin) ;;
+        x86_64) CONFIGURE_HOST_ARGS+=(--host=x86_64-apple-darwin) ;;
+    esac
+    case "$HOST_ARCH" in
+        arm64) CONFIGURE_HOST_ARGS+=(--build=aarch64-apple-darwin) ;;
+        x86_64) CONFIGURE_HOST_ARGS+=(--build=x86_64-apple-darwin) ;;
+    esac
+fi
+
 (
     cd "$WORK"
     /usr/bin/env \
@@ -67,7 +80,8 @@ echo "→ building static libopus for macOS $MACOS_MIN" >&2
             --disable-shared \
             --enable-static \
             --disable-extra-programs \
-            --disable-doc >&2
+            --disable-doc \
+            "${CONFIGURE_HOST_ARGS[@]}" >&2
     /usr/bin/make -j"$(/usr/sbin/sysctl -n hw.ncpu)" >&2
     /usr/bin/make install >&2
 )
