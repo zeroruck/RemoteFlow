@@ -24,6 +24,8 @@ final class LayoutSupportTests: XCTestCase {
         XCTAssertEqual(Action.media(key: "playpause").displayLabel, "Play / Pause")
         XCTAssertEqual(Action.media(key: "volup").displayLabel, "Volume +")
         XCTAssertEqual(Action.mouse(op: "click").displayLabel, "Click")
+        XCTAssertEqual(Action.mouse(op: "back").displayLabel, "Back")
+        XCTAssertEqual(Action.mouse(op: "forward").displayLabel, "Forward")
         XCTAssertEqual(Action.space(direction: -1).displayLabel, "Space ←")
         XCTAssertEqual(Action.space(direction: 1).displayLabel, "Space →")
         XCTAssertEqual(Action.missionControl.displayLabel, "Mission Control")

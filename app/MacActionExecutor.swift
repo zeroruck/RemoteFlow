@@ -700,6 +700,8 @@ enum Mouse {
         switch op {
         case "click":      click(.left)
         case "rightclick": click(.right)
+        case "back":       otherClick(buttonNumber: 3)
+        case "forward":    otherClick(buttonNumber: 4)
         case "move":
             guard case let .delta(dx, dy)? = payload else { return }
             let cur = NSEvent.mouseLocation
@@ -723,6 +725,19 @@ enum Mouse {
             .post(tap: .cghidEventTap)
         CGEvent(mouseEventSource: nil, mouseType: up, mouseCursorPosition: pos, mouseButton: button)?
             .post(tap: .cghidEventTap)
+    }
+
+    /// Side buttons are other-mouse events. Button 3 is Back and button 4 is Forward.
+    /// The button number is set explicitly because the CGMouseButton enum only names
+    /// left, right, and center.
+    private static func otherClick(buttonNumber: Int64) {
+        let pos = CGEvent(source: nil)?.location ?? .zero
+        for type in [CGEventType.otherMouseDown, .otherMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                      mouseCursorPosition: pos, mouseButton: .center) else { continue }
+            event.setIntegerValueField(.mouseEventButtonNumber, value: buttonNumber)
+            event.post(tap: .cghidEventTap)
+        }
     }
 }
 

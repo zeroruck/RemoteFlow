@@ -177,6 +177,8 @@ private let labels = [
     "mute": "静音",
     "click": "单击",
     "rightclick": "右键单击",
+    "back": "后退",
+    "forward": "前进",
     "scroll": "滚动",
     "move": "移动",
     "left": "左",
