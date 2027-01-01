@@ -184,25 +184,29 @@ final class DeviceInfo: ObservableObject {
             return (IOHIDDeviceGetProperty(d, key as CFString) as? NSNumber)?.intValue
         }
 
-        var acceptedKeys = Set<String>()
-        for d in devices {
-            let vendorID = int(d, kIOHIDVendorIDKey) ?? -1
-            let productID = int(d, kIOHIDProductIDKey)
-            let name = IOHIDDeviceGetProperty(d, kIOHIDProductKey as CFString) as? String
-            let manufacturer = IOHIDDeviceGetProperty(d, kIOHIDManufacturerKey as CFString) as? String
-            let transport = IOHIDDeviceGetProperty(d, kIOHIDTransportKey as CFString) as? String
-            if SiriRemoteIdentity.isSiriRemote(
-                vendorID: vendorID,
-                productID: productID,
-                productName: name,
-                primaryUsagePage: int(d, kIOHIDPrimaryUsagePageKey),
-                primaryUsage: int(d, kIOHIDPrimaryUsageKey),
-                manufacturer: manufacturer,
-                transport: transport
-            ) {
-                acceptedKeys.insert("\(vendorID):\(productID ?? 0)")
-            }
+        func descriptor(_ d: IOHIDDevice) -> SiriRemoteIdentity.HIDInterfaceDescriptor {
+            let minor = (IOHIDDeviceGetProperty(d, "MinorType" as CFString) as? String)
+                ?? (IOHIDDeviceGetProperty(d, "Minor Type" as CFString) as? String)
+            return .init(
+                vendorID: int(d, kIOHIDVendorIDKey) ?? -1,
+                productID: int(d, kIOHIDProductIDKey),
+                productName: IOHIDDeviceGetProperty(d, kIOHIDProductKey as CFString) as? String,
+                manufacturer: IOHIDDeviceGetProperty(d, kIOHIDManufacturerKey as CFString) as? String,
+                transport: IOHIDDeviceGetProperty(d, kIOHIDTransportKey as CFString) as? String,
+                minorType: minor,
+                usagePage: int(d, kIOHIDPrimaryUsagePageKey),
+                usage: int(d, kIOHIDPrimaryUsageKey)
+            )
         }
+
+        var grouped: [String: [SiriRemoteIdentity.HIDInterfaceDescriptor]] = [:]
+        for d in devices {
+            let item = descriptor(d)
+            grouped["\(item.vendorID):\(item.productID ?? 0)", default: []].append(item)
+        }
+        let acceptedKeys = Set(grouped.compactMap { key, interfaces in
+            SiriRemoteIdentity.isSiriRemoteProduct(interfaces) ? key : nil
+        })
 
         var seen = Set<Interface>()
         for d in devices {

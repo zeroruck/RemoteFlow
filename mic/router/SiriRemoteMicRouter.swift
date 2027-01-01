@@ -102,7 +102,7 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
     else { throw RouterError.runtime("cannot enumerate connected HID devices") }
     defer { IOObjectRelease(iterator) }
 
-    var remotes: [UInt64: String] = [:]
+    var grouped: [UInt64: (name: String, interfaces: [SiriRemoteIdentity.HIDInterfaceDescriptor])] = [:]
     while case let service = IOIteratorNext(iterator), service != 0 {
         defer { IOObjectRelease(service) }
         func property(_ key: String) -> AnyObject? {
@@ -114,18 +114,26 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
         }
         guard let vendor = intProperty("VendorID"),
               let product = property("Product") as? String, !product.isEmpty,
-              SiriRemoteIdentity.isSiriRemote(
-                vendorID: vendor,
-                productID: intProperty("ProductID"),
-                productName: product,
-                primaryUsagePage: intProperty("PrimaryUsagePage"),
-                primaryUsage: intProperty("PrimaryUsage"),
-                manufacturer: property("Manufacturer") as? String,
-                transport: property("Transport") as? String
-              ),
               let raw = property("DeviceAddress") as? String,
               let address = VoiceFrameParser.address(raw) else { continue }
-        remotes[address] = product
+        let minor = (property("MinorType") as? String) ?? (property("Minor Type") as? String)
+        let descriptor = SiriRemoteIdentity.HIDInterfaceDescriptor(
+            vendorID: vendor,
+            productID: intProperty("ProductID"),
+            productName: product,
+            manufacturer: property("Manufacturer") as? String,
+            transport: property("Transport") as? String,
+            minorType: minor,
+            usagePage: intProperty("PrimaryUsagePage"),
+            usage: intProperty("PrimaryUsage")
+        )
+        var entry = grouped[address] ?? (product, [])
+        entry.interfaces.append(descriptor)
+        grouped[address] = entry
+    }
+    var remotes: [UInt64: String] = [:]
+    for (address, entry) in grouped where SiriRemoteIdentity.isSiriRemoteProduct(entry.interfaces) {
+        remotes[address] = entry.name
     }
     guard remotes.count == 1, let (address, product) = remotes.first else {
         throw RouterError.runtime("connect exactly one Siri Remote (2nd-, 3rd-, or 4th-generation)")

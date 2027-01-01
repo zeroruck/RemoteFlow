@@ -22,10 +22,26 @@ public enum SiriRemoteIdentity {
     /// HID is expected to use the same value.
     public static let gen4ProductID = 0x0316
 
-    /// Older Apple TV / Siri Remote product IDs already recognised by the detector.
+    /// Older Apple TV / Siri Remote product IDs. Magic Keyboard / Trackpad / Mouse
+    /// IDs that previously appeared in this list are excluded below.
     public static let legacyProductIDs: Set<Int> = [
-        0x0221, 0x0255, 0x0266, 0x0267, 0x0269,
-        0x0C4E, 0x0C4F, 0x030D, 0x030E,
+        0x0221, 0x0255, 0x0266,
+        0x0C4E, 0x0C4F,
+    ]
+
+    /// Magic Keyboard, Trackpad, and Mouse product IDs. These share Apple vendor
+    /// pages with the Siri Remote and must never be seized.
+    public static let magicInputProductIDs: Set<Int> = [
+        0x0265, // Magic Trackpad 2
+        0x0267, // Magic Keyboard
+        0x0269, // Magic Mouse 2
+        0x026C, // Magic Keyboard with Numeric Keypad
+        0x029A, // Magic Keyboard with Touch ID
+        0x029C, // Magic Keyboard (2nd generation)
+        0x029F, // Magic Keyboard with Touch ID and Numeric Keypad
+        0x030D, // Magic Mouse
+        0x030E, // Magic Trackpad
+        0x0322, // Touch ID Magic Keyboard vendor interface seen on macOS
     ]
 
     /// Aluminium clickpad remotes that share the same HID and voice layout.
@@ -45,7 +61,30 @@ public enum SiriRemoteIdentity {
     }
 
     public static func isKnownProductID(_ productID: Int) -> Bool {
-        knownProductIDs.contains(productID)
+        knownProductIDs.contains(productID) && !magicInputProductIDs.contains(productID)
+    }
+
+    public static func isMagicInputProductID(_ productID: Int) -> Bool {
+        magicInputProductIDs.contains(productID)
+    }
+
+    public static func isBluetoothLowEnergyTransport(_ transport: String?) -> Bool {
+        guard let transport else { return false }
+        let value = transport.lowercased()
+        return value.contains("low energy") || value == "ble" || value.contains("bluetooth le")
+    }
+
+    public static func isClassicBluetoothTransport(_ transport: String?) -> Bool {
+        guard let transport else { return false }
+        let value = transport.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if isBluetoothLowEnergyTransport(transport) { return false }
+        return value == "bluetooth" || value.contains("bluetooth classic")
+    }
+
+    public static func isPointerOrKeyboardMinorType(_ minorType: String?) -> Bool {
+        guard let minorType else { return false }
+        let value = minorType.lowercased()
+        return value.contains("keyboard") || value.contains("trackpad") || value.contains("mouse")
     }
 
     public static func isAluminumProductID(_ productID: Int) -> Bool {
@@ -79,25 +118,88 @@ public enum SiriRemoteIdentity {
         isAluminumProductID(raw)
     }
 
-    /// HID usages that distinguish a Siri Remote from Magic Keyboard / Trackpad /
-    /// Mouse interfaces. Used when the product ID is unknown.
-    public static func isDistinctiveRemoteUsage(page: Int, usage: Int?) -> Bool {
-        switch page {
-        case 0xFF00:
-            return usage == 0x0B
-        case 0x0C:
-            return usage == 0x04 || usage == 0x109
-        case 0x20:
-            return true
-        default:
-            return false
-        }
-    }
-
     public static func looksLikeRemoteName(_ productName: String?) -> Bool {
         guard let productName else { return false }
         let name = productName.lowercased()
         return name.contains("remote") || name.contains("siri") || name.contains("apple tv")
+    }
+
+    public struct HIDInterfaceDescriptor: Equatable {
+        public var vendorID: Int
+        public var productID: Int?
+        public var productName: String?
+        public var manufacturer: String?
+        public var transport: String?
+        public var minorType: String?
+        public var usagePage: Int?
+        public var usage: Int?
+
+        public init(
+            vendorID: Int,
+            productID: Int?,
+            productName: String? = nil,
+            manufacturer: String? = nil,
+            transport: String? = nil,
+            minorType: String? = nil,
+            usagePage: Int? = nil,
+            usage: Int? = nil
+        ) {
+            self.vendorID = vendorID
+            self.productID = productID
+            self.productName = productName
+            self.manufacturer = manufacturer
+            self.transport = transport
+            self.minorType = minorType
+            self.usagePage = usagePage
+            self.usage = usage
+        }
+    }
+
+    /// Unknown product IDs match only when the same product exposes the clickpad
+    /// remote combination: consumer control, digitizer, and management.
+    public static func hasRemoteInterfaceCombination(_ interfaces: [HIDInterfaceDescriptor]) -> Bool {
+        let hasConsumer = interfaces.contains { $0.usagePage == 0x0C && $0.usage == 0x01 }
+        let hasDigitizer = interfaces.contains { $0.usagePage == 0x0D }
+        let hasManagement = interfaces.contains { $0.usagePage == 0xFF00 && $0.usage == 0x0B }
+        return hasConsumer && hasDigitizer && hasManagement
+    }
+
+    public static func isRejectedInputDevice(_ descriptor: HIDInterfaceDescriptor) -> Bool {
+        if isVirtualHIDDevice(
+            productName: descriptor.productName,
+            manufacturer: descriptor.manufacturer,
+            transport: descriptor.transport
+        ) {
+            return true
+        }
+        if let productID = descriptor.productID, isMagicInputProductID(productID) {
+            return true
+        }
+        if isClassicBluetoothTransport(descriptor.transport) {
+            return true
+        }
+        if isPointerOrKeyboardMinorType(descriptor.minorType) {
+            return true
+        }
+        return false
+    }
+
+    /// Product-level match. Known remote IDs are accepted directly. An unknown
+    /// product ID is accepted only when it is Bluetooth Low Energy and exposes
+    /// the remote interface combination.
+    public static func isSiriRemoteProduct(_ interfaces: [HIDInterfaceDescriptor]) -> Bool {
+        guard let first = interfaces.first else { return false }
+        guard interfaces.allSatisfy({ isAppleVendor($0.vendorID) }) else { return false }
+        if interfaces.contains(where: isRejectedInputDevice) {
+            return false
+        }
+        if let productID = first.productID, isKnownProductID(productID) {
+            return true
+        }
+        guard interfaces.contains(where: { isBluetoothLowEnergyTransport($0.transport) }) else {
+            return false
+        }
+        return hasRemoteInterfaceCombination(interfaces)
     }
 
     /// Virtual HID sources such as Karabiner-Elements report Apple vendor IDs
@@ -124,8 +226,8 @@ public enum SiriRemoteIdentity {
         !inputMonitoringGranted || result == ioReturnNotPermitted
     }
 
-    /// Detector rule: Apple vendor plus a known product ID, a remote-like name,
-    /// or a distinctive Siri Remote HID usage for an unknown newer product ID.
+    /// Single-interface helper for call sites that do not yet have the product's
+    /// full interface list. Unknown product IDs never match from one usage alone.
     public static func isSiriRemote(
         vendorID: Int,
         productID: Int?,
@@ -133,22 +235,20 @@ public enum SiriRemoteIdentity {
         primaryUsagePage: Int? = nil,
         primaryUsage: Int? = nil,
         manufacturer: String? = nil,
-        transport: String? = nil
+        transport: String? = nil,
+        minorType: String? = nil
     ) -> Bool {
-        guard isAppleVendor(vendorID) else { return false }
-        if isVirtualHIDDevice(productName: productName, manufacturer: manufacturer, transport: transport) {
-            return false
-        }
-        if let productID, isKnownProductID(productID) {
-            return true
-        }
-        if looksLikeRemoteName(productName) {
-            return true
-        }
-        if let primaryUsagePage,
-           isDistinctiveRemoteUsage(page: primaryUsagePage, usage: primaryUsage) {
-            return true
-        }
-        return false
+        isSiriRemoteProduct([
+            HIDInterfaceDescriptor(
+                vendorID: vendorID,
+                productID: productID,
+                productName: productName,
+                manufacturer: manufacturer,
+                transport: transport,
+                minorType: minorType,
+                usagePage: primaryUsagePage,
+                usage: primaryUsage
+            )
+        ])
     }
 }

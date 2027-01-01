@@ -33,9 +33,8 @@ class RemoteDetector {
     // A single physical Siri Remote may expose multiple HID interfaces, but we only want to process one
     private var processedDeviceKeys: Set<String> = []
     private let processingQueue = DispatchQueue(label: "com.hypervibe.deviceProcessing")
-    // Product keys accepted by a known ID, name, or distinctive remote usage.
-    // Sibling HID interfaces of the same remote are then accepted even if their
-    // own usage page is generic (consumer buttons, digitizer).
+    // Product keys that passed the product-level remote check. Sibling
+    // interfaces are accepted only after that check succeeds.
     private var acceptedRemoteKeys: Set<String> = []
     
     private let appleVendorIDs: [Int] = [
@@ -164,14 +163,14 @@ class RemoteDetector {
             let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? "?"
             let pup = hidInt(device, kIOHIDPrimaryUsagePageKey) ?? -1
             let pu  = hidInt(device, kIOHIDPrimaryUsageKey) ?? -1
-            let accepted = isSiriRemote(device)
+            let accepted = productIsSiriRemote(device, among: deviceSet)
             rmDebug(String(format: "🛰 candidate vendor=0x%X product=0x%X usagePage=0x%X usage=0x%X transport=%@ manufacturer=%@ name=%@ accepted=%@",
                            v, p, pup, pu, transport, manufacturer, n, accepted ? "yes" : "no"))
             if accepted {
                 rememberRemote(device)
             }
         }
-        for device in deviceSet where isSiriRemote(device) {
+        for device in deviceSet where productIsSiriRemote(device, among: deviceSet) {
             handleDeviceAdded(device)
         }
     }
@@ -204,32 +203,45 @@ class RemoteDetector {
         acceptedRemoteKeys.insert(deviceKey(for: device))
     }
 
-    private func isSiriRemote(_ device: IOHIDDevice) -> Bool {
-        let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? -1
-        let productID = hidInt(device, kIOHIDProductIDKey)
-        let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
-        let manufacturer = IOHIDDeviceGetProperty(device, kIOHIDManufacturerKey as CFString) as? String
-        let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String
-        if SiriRemoteIdentity.isVirtualHIDDevice(
-            productName: productName,
-            manufacturer: manufacturer,
-            transport: transport
-        ) {
-            return false
+    private func descriptor(for device: IOHIDDevice) -> SiriRemoteIdentity.HIDInterfaceDescriptor {
+        let minor = (IOHIDDeviceGetProperty(device, "MinorType" as CFString) as? String)
+            ?? (IOHIDDeviceGetProperty(device, "Minor Type" as CFString) as? String)
+        return SiriRemoteIdentity.HIDInterfaceDescriptor(
+            vendorID: hidInt(device, kIOHIDVendorIDKey) ?? -1,
+            productID: hidInt(device, kIOHIDProductIDKey),
+            productName: IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String,
+            manufacturer: IOHIDDeviceGetProperty(device, kIOHIDManufacturerKey as CFString) as? String,
+            transport: IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String,
+            minorType: minor,
+            usagePage: hidInt(device, kIOHIDPrimaryUsagePageKey),
+            usage: hidInt(device, kIOHIDPrimaryUsageKey)
+        )
+    }
+
+    private func productInterfaces(for device: IOHIDDevice, among devices: Set<IOHIDDevice>? = nil) -> [SiriRemoteIdentity.HIDInterfaceDescriptor] {
+        let key = deviceKey(for: device)
+        let pool: Set<IOHIDDevice>
+        if let devices {
+            pool = devices
+        } else if let manager = manager,
+                  let copied = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> {
+            pool = copied
+        } else {
+            pool = [device]
         }
-        if SiriRemoteIdentity.isSiriRemote(
-            vendorID: vendorID,
-            productID: productID,
-            productName: productName,
-            primaryUsagePage: hidInt(device, kIOHIDPrimaryUsagePageKey),
-            primaryUsage: hidInt(device, kIOHIDPrimaryUsageKey),
-            manufacturer: manufacturer,
-            transport: transport
-        ) {
+        return pool.filter { deviceKey(for: $0) == key }.map(descriptor(for:))
+    }
+
+    private func productIsSiriRemote(_ device: IOHIDDevice, among devices: Set<IOHIDDevice>? = nil) -> Bool {
+        SiriRemoteIdentity.isSiriRemoteProduct(productInterfaces(for: device, among: devices))
+    }
+
+    private func isSiriRemote(_ device: IOHIDDevice) -> Bool {
+        if productIsSiriRemote(device) {
             rememberRemote(device)
             return true
         }
-        return acceptedRemoteKeys.contains(deviceKey(for: device))
+        return false
     }
     
     func handleDeviceAdded(_ device: IOHIDDevice) {
@@ -237,10 +249,10 @@ class RemoteDetector {
     }
 
     private func handleDeviceAdded(_ device: IOHIDDevice, attachSiblings: Bool) {
-        if attachSiblings, isSiriRemote(device) {
+        guard isSiriRemote(device) else { return }
+        if attachSiblings {
             attachSiblingInterfaces(of: device)
         }
-        guard isSiriRemote(device) else { return }
         
         // Get device properties (safe to read from any thread)
         let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? 0
@@ -283,7 +295,8 @@ class RemoteDetector {
     }
     
     func handleDeviceRemoved(_ device: IOHIDDevice) {
-        guard isSiriRemote(device) else { return }
+        let removedKey = deviceKey(for: device)
+        guard acceptedRemoteKeys.contains(removedKey) || processedDeviceKeys.contains(removedKey) else { return }
         
         // Get device properties (safe to read from any thread)
         let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? 0
@@ -314,8 +327,7 @@ class RemoteDetector {
         }
     }
 
-    /// After a distinctive interface identifies an unknown remote, attach the
-    /// sibling button/touch interfaces that would not match on usage alone.
+    /// After a product passes the remote check, attach its sibling interfaces.
     private func attachSiblingInterfaces(of device: IOHIDDevice) {
         guard let manager = manager,
               let deviceSet = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return }
