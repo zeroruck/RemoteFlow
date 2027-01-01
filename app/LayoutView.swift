@@ -22,19 +22,25 @@ struct LayoutView: View {
     }
 
     var body: some View {
-        RemoteView(highlightedKey: .constant(selectedKey == "button.select" ? "select" : selectedKey),
-                   onSelect: select)
-            .frame(width: 184, height: 628)
-            .popover(isPresented: Binding(get: { selectedKey != nil && onSave != nil },
-                                          set: { if !$0 { selectedKey = nil } }),
-                     attachmentAnchor: .point(UnitPoint(x: 1, y: anchorY / 628)), arrowEdge: .trailing) {
-                if let key = selectedKey, let save = onSave {
-                    MappingPanel(config: config, key: key, selectedMode: $selectedMode,
-                                 editLayer: $editLayer, save: save, openWheel: openWheel,
-                                 close: { selectedKey = nil })
-                        .id(key)
-                }
+        HStack(alignment: .center, spacing: 0) {
+            RemoteView(highlightedKey: .constant(selectedKey == "button.select" ? "select" : selectedKey),
+                       onSelect: select)
+                .frame(width: 184, height: 628)
+            if let key = selectedKey, let save = onSave {
+                MappingPanel(config: config, key: key, selectedMode: $selectedMode,
+                             editLayer: $editLayer, save: save, openWheel: openWheel,
+                             close: { selectedKey = nil })
+                    .id(key)
+                    .frame(maxHeight: .infinity)
+            } else if onSave != nil {
+                Text(rf("Click a button to customize it.", "点按遥控器上的按键即可自定义。"))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color(hex: 0xA3A7AE))
+                    .frame(width: 344)
+                    .frame(maxHeight: .infinity)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { RemoteLearning.active = learning }
             .onChange(of: learning) { active in
                 if active { selectedKey = nil }
@@ -179,15 +185,20 @@ private struct MappingPanel: View {
                 }
                 .padding(.bottom, 12)
                 let controller = previewController()
-                ForEach(slots, id: \.key) { slot in
-                    slotRow(slot, controller)
-                    Rectangle().fill(Color(hex: 0x303237)).frame(height: 1)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(slots, id: \.key) { slot in
+                            slotRow(slot, controller)
+                            Rectangle().fill(Color(hex: 0x303237)).frame(height: 1)
+                        }
+                    }
                 }
                 footer.padding(.top, 14)
             }
         }
         .padding(20)
-        .frame(width: 344)
+        .frame(width: 360)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(hex: 0x141517))
         .foregroundStyle(Color(hex: 0xF5F6F8))
         .environment(\.colorScheme, .dark)
@@ -654,9 +665,9 @@ private struct ActionSlotEditor: View {
     }
 }
 
-/// Records one combination. The mapping editor is a popover in a menu-bar app, so the
-/// button cannot rely on becoming first responder: Record activates the app, makes the
-/// popover key, and listens with a local monitor plus an event tap while recording.
+/// Records one combination. The mapping editor sits in the settings window of a menu-bar
+/// app, so Record activates the app, makes that window key, and listens with a local
+/// monitor plus an event tap while recording.
 private struct KeyCapture: NSViewRepresentable {
     @Binding var value: String
 

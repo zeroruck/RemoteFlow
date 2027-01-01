@@ -10,6 +10,9 @@ struct AppWheelSettingsView: View {
     @StateObject private var preview = AppWheelModel()
     @State private var editing: Edit?
     @State private var error: String?
+    /// Local order so the preview and list move together before the saved config returns.
+    @State private var draft: [AppWheelItem] = []
+    @State private var dragSource: Int?
 
     private struct Edit: Identifiable {
         let id = UUID()
@@ -36,18 +39,22 @@ struct AppWheelSettingsView: View {
                 if let error {
                     Text(error).foregroundStyle(.red).textSelection(.enabled).padding(.bottom, 8)
                 }
-                if items.isEmpty {
+                if draft.isEmpty {
                     Text(tr("Add an app, shortcut or website to the wheel."))
                         .foregroundStyle(Color(hex: 0xA3A7AE))
                 } else {
-                    ScrollView {
-                        VStack(spacing: 4) {
-                            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                                row(index, item)
-                            }
+                    List {
+                        ForEach(Array(draft.enumerated()), id: \.offset) { index, item in
+                            row(index, item)
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                         }
+                        .onMove(perform: moveRows)
                     }
-                    .frame(height: CGFloat(min(items.count, 5)) * 54 - 4)
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: CGFloat(min(draft.count, 5)) * 54 - 4)
                     .layoutPriority(-1)
                 }
 
@@ -70,11 +77,11 @@ struct AppWheelSettingsView: View {
         .foregroundStyle(Color(hex: 0xF5F6F8))
         .background(Color(hex: 0x141517))
         .environment(\.colorScheme, .dark)
-        .onAppear { loadPreview() }
-        .onChange(of: items) { _ in loadPreview() }
+        .onAppear { syncDraft(from: items) }
+        .onChange(of: items) { updated in syncDraft(from: updated) }
         .sheet(item: $editing) { edit in
             AppWheelItemEditor(item: edit.item) { replacement in
-                var changed = items
+                var changed = draft
                 if let index = edit.index {
                     // Do not replace a different row if an external hot reload changed the list.
                     guard changed.indices.contains(index), changed[index] == edit.item else {
@@ -83,15 +90,22 @@ struct AppWheelSettingsView: View {
                     changed[index] = replacement
                 } else { changed.append(replacement) }
                 try onSave(changed)
+                draft = changed
+                loadPreview()
                 error = nil
                 editing = nil
             }
         }
     }
 
+    private func syncDraft(from items: [AppWheelItem]) {
+        if draft != items { draft = items }
+        loadPreview()
+    }
+
     private func loadPreview() {
         preview.resetHighlight()
-        preview.load(items)
+        preview.load(draft)
     }
 
     private var wheel: some View {
@@ -99,23 +113,34 @@ struct AppWheelSettingsView: View {
             Circle().fill(Color(hex: 0x16171B))
                 .overlay(Circle().strokeBorder(Color(hex: 0x606773), lineWidth: 1))
             WheelCenter(diameter: 116)
-            if !items.isEmpty {
+            if !draft.isEmpty {
                 let choice = preview.highlighted ?? 0
-                Text(items.indices.contains(choice) ? items[choice].name : items[0].name)
+                Text(draft.indices.contains(choice) ? draft[choice].name : draft[0].name)
                     .font(.system(size: 14))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .frame(width: 96)
-                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    let angle = Double(index) * 2 * Double.pi / Double(items.count)
-                    icon(index, item)
+                ForEach(Array(draft.enumerated()), id: \.offset) { index, item in
+                    let angle = Double(index) * 2 * Double.pi / Double(draft.count)
+                    icon(item)
                         .scaleEffect(preview.highlighted == index ? 1.16 : 1)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: preview.highlighted)
                         .offset(x: 84 * sin(angle), y: -84 * cos(angle))
+                        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("wheelPreview"))
+                            .onChanged { value in
+                                if dragSource == nil { dragSource = index }
+                                let target = slot(at: value.location)
+                                if let source = dragSource, source != target {
+                                    moveItem(from: source, to: target)
+                                    dragSource = target
+                                }
+                            }
+                            .onEnded { _ in dragSource = nil })
                 }
             }
         }
         .frame(width: 220, height: 220)
+        .coordinateSpace(name: "wheelPreview")
         .contentShape(Circle())
         .onContinuousHover { phase in
             switch phase {
@@ -134,7 +159,7 @@ struct AppWheelSettingsView: View {
                                    center: UnitPoint(x: 0.45, y: 0.54), startRadius: 0, endRadius: 271))
     }
 
-    private func icon(_ index: Int, _ item: AppWheelItem) -> some View {
+    private func icon(_ item: AppWheelItem) -> some View {
         Group {
             switch item.action {
             case .launch(nil, _):
@@ -144,7 +169,7 @@ struct AppWheelSettingsView: View {
                 Image(systemName: "command").frame(width: 26, height: 26)
                     .background(Color(hex: 0x9269F4), in: RoundedRectangle(cornerRadius: 7))
             default:
-                if let image = preview.icons[index] {
+                if let image = preview.icon(for: item) {
                     Image(nsImage: image).resizable().scaledToFit()
                 } else {
                     Image(systemName: "app.dashed")
@@ -158,11 +183,16 @@ struct AppWheelSettingsView: View {
 
     private func row(_ index: Int, _ item: AppWheelItem) -> some View {
         HStack(spacing: 12) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(hex: 0xA3A7AE))
+                .frame(width: 18, height: 32)
+                .accessibilityLabel(rf("Reorder ", "重新排序 ") + item.name)
             Button {
                 editing = Edit(index: index, item: item)
             } label: {
                 HStack(spacing: 12) {
-                    icon(index, item)
+                    icon(item)
                     Text(item.name).lineLimit(1)
                         .foregroundStyle(Color(hex: preview.highlighted == index ? 0x7CC9FF : 0xF5F6F8))
                     if case .launch(let app?, _) = item.action, ActionVisual.applicationURL(named: app) == nil {
@@ -181,11 +211,13 @@ struct AppWheelSettingsView: View {
                 Button(tr("Edit")) { editing = Edit(index: index, item: item) }
                 Divider()
                 Button(tr("Move up")) { move(index, -1) }.disabled(index == 0)
-                Button(tr("Move down")) { move(index, 1) }.disabled(index == items.count - 1)
+                Button(tr("Move down")) { move(index, 1) }.disabled(index == draft.count - 1)
                 Divider()
                 Button(tr("Delete"), role: .destructive) {
-                    var changed = items
+                    var changed = draft
                     changed.remove(at: index)
+                    draft = changed
+                    loadPreview()
                     save(changed)
                 }
             } label: {
@@ -212,9 +244,36 @@ struct AppWheelSettingsView: View {
     }
 
     private func move(_ index: Int, _ offset: Int) {
-        var changed = items
-        changed.swapAt(index, index + offset)
+        moveItem(from: index, to: index + offset)
+    }
+
+    private func moveRows(from offsets: IndexSet, to destination: Int) {
+        var changed = draft
+        changed.move(fromOffsets: offsets, toOffset: destination)
+        draft = changed
+        loadPreview()
         save(changed)
+    }
+
+    private func moveItem(from source: Int, to destination: Int) {
+        guard draft.indices.contains(source), draft.indices.contains(destination), source != destination else { return }
+        var changed = draft
+        let item = changed.remove(at: source)
+        changed.insert(item, at: destination)
+        draft = changed
+        loadPreview()
+        save(changed)
+    }
+
+    /// Slot nearest the drop angle. Sector 0 is at the top, matching the preview icons.
+    private func slot(at point: CGPoint) -> Int {
+        guard draft.count > 1 else { return 0 }
+        let dx = point.x - 110
+        let dy = 110 - point.y
+        var angle = atan2(dx, dy)
+        if angle < 0 { angle += 2 * .pi }
+        let step = 2 * Double.pi / Double(draft.count)
+        return Int((angle / step).rounded()) % draft.count
     }
 
     private func detail(_ item: AppWheelItem) -> String {

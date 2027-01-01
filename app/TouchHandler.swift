@@ -81,6 +81,7 @@ class TouchHandler {
     private var appWheelGeneration = 0
     /// Set at startup; invoked on main only for the still-open wheel's single-finger frames.
     var onAppWheelTouch: ((CGPoint) -> Void)?
+    var onAppWheelLift: (() -> Void)?
     private var lastTouchTime: UInt64 = 0
     private var touchStartTime: UInt64 = 0
     private var touchStartPosition: CGPoint = .zero
@@ -494,10 +495,14 @@ class TouchHandler {
         }
         
         guard activeTouchCount > 0 else {
+            let wheelLift = appWheelOpen
             handleTouchEnd()
             wheelOwnsContact = false
             touchAnchor = nil
             lastTouchCount = 0
+            if wheelLift {
+                DispatchQueue.main.async { [weak self] in self?.onAppWheelLift?() }
+            }
             return
         }
         

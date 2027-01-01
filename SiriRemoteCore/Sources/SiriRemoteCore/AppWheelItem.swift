@@ -26,6 +26,16 @@ public struct AppWheelItem: Codable, Equatable, ExpressibleByStringLiteral {
         }
     }
 
+    /// Stable across a reorder. Icons and list rows must follow this, not the item's index.
+    public var iconKey: String {
+        switch action {
+        case .launch(let app?, _): return "app:" + app
+        case .launch(_, let url?): return "url:" + url
+        case .keystroke(let keys): return "keys:" + keys
+        default: return "item:" + name
+        }
+    }
+
     public var validationMessage: String? {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "请输入项目名称。"

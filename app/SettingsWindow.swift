@@ -25,14 +25,16 @@ final class SettingsWindowController {
             hosting.sizingOptions = []
             let win = NSWindow(contentViewController: hosting)
             win.title = "RemoteFlow"
-            win.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             win.titlebarAppearsTransparent = true
             win.titleVisibility = .hidden
             win.isMovableByWindowBackground = true
             win.isReleasedWhenClosed = false
             win.appearance = NSAppearance(named: .darkAqua)
             let visible = win.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-            win.setContentSize(NSSize(width: 352, height: min(704, (visible?.height ?? 728) - 24)))
+            let height = min(780, (visible?.height ?? 804) - 24)
+            win.setContentSize(NSSize(width: 760, height: height))
+            win.minSize = NSSize(width: 680, height: 640)
             win.center()
             // Discard transient selection and popovers together with the closed window.
             closeObserver = NotificationCenter.default.addObserver(
