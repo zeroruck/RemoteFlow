@@ -161,6 +161,7 @@ private struct WheelVerificationMain {
             expect(Thread.isMainThread, "wheel selection must be delivered on main")
             wheel.selectTouch(at: position)
         }
+        touch.onAppWheelLift = { wheel.touchEnded() }
         handler.onAppWheelButton = { name in
             if name == "select" { wheel.commit() } else { wheel.cancel() }
         }
@@ -212,6 +213,9 @@ private struct WheelVerificationMain {
         expect(wheel.model.highlighted == 4, "centre preserves the last direction")
         finishContact()
         expect(wheel.model.highlighted == 4, "lift preserves the last direction")
+        frame(0.1, 0.63); drainTouches()
+        expect(wheel.model.highlighted == 4, "a new touch-down must not replace the kept selection")
+        finishContact()
         frame(0.9, 0.5, fingers: 2); drainTouches()
         expect(wheel.model.highlighted == 4, "multiple fingers must not select their mean")
         finishContact()

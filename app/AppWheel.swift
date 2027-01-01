@@ -58,8 +58,8 @@ final class AppWheelModel: ObservableObject {
     let outerRadius: CGFloat = 152
     let innerRadius: CGFloat = 78
     let side: CGFloat = 326
-    /// Normalized pad radius. Moving inward to press Select keeps the previous direction.
-    let touchDeadZone: CGFloat = 0.12
+    /// Normalized pad radius. 0.45 of the pad radius, so a centre click cannot select.
+    let touchDeadZone: CGFloat = CGFloat(WheelSelection.deadZone)
 
     func load(_ items: [AppWheelItem]) {
         apps = items
@@ -71,14 +71,7 @@ final class AppWheelModel: ObservableObject {
     /// Offset from the normalized pad centre, y upwards (MultitouchSupport coordinates).
     /// Sector 0 sits at the top; subsequent sectors run clockwise, matching the icons.
     func sector(atOffset offset: CGPoint) -> Int? {
-        guard !apps.isEmpty else { return nil }
-        let r = hypot(offset.x, offset.y)
-        guard r >= touchDeadZone else { return nil }
-        let step = 2 * Double.pi / Double(apps.count)
-        // atan2 measures anticlockwise from east; we want clockwise from north.
-        var a = Double.pi / 2 - atan2(Double(offset.y), Double(offset.x))
-        if a < 0 { a += 2 * .pi }
-        return Int((a + step / 2) / step) % apps.count
+        WheelSelection.sector(atOffset: offset, itemCount: apps.count)
     }
 }
 
@@ -286,6 +279,7 @@ final class AppWheelController {
     var onOpenChanged: ((Bool) -> Void)?
     var onExecute: ((Action) -> Void)?
     private var generation = 0
+    private var selection = WheelSelection()
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
 
     init(schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
@@ -319,6 +313,7 @@ final class AppWheelController {
         let originY = screen.frame.maxY - centre.y - model.side / 2
         window.setFrameOrigin(NSPoint(x: centre.x - model.side / 2, y: originY))
 
+        selection.reset()
         model.resetHighlight()
         model.presented = false
         // The window itself appears instantly and fully opaque: every bit of the entrance is done
@@ -344,7 +339,7 @@ final class AppWheelController {
     /// centre and beeps before it collapses, so the press never reads as the app being frozen.
     func commit() {
         guard isOpen, model.failure == nil else { return }
-        guard let index = model.highlighted, model.apps.indices.contains(index) else {
+        guard let index = selection.indexToCommit(), model.apps.indices.contains(index) else {
             close()
             return
         }
@@ -382,13 +377,19 @@ final class AppWheelController {
     }
 
     /// Main-thread delivery from TouchHandler. A centre touch or lift leaves the pick intact.
+    /// A new touch after a lift does not reselect until the finger circles.
     func selectTouch(at position: CGPoint) {
         guard isOpen, model.failure == nil, position.x.isFinite, position.y.isFinite,
               (0...1).contains(position.x), (0...1).contains(position.y) else { return }
-        let offset = CGPoint(x: position.x - 0.5, y: position.y - 0.5)
-        if let sector = model.sector(atOffset: offset), sector != model.highlighted {
-            model.setHighlight(sector)
+        selection.touch(at: position, itemCount: model.apps.count)
+        if selection.highlighted != model.highlighted {
+            model.setHighlight(selection.highlighted)
         }
+    }
+
+    /// Finger lift keeps the current highlight for the next click.
+    func touchEnded() {
+        selection.lift()
     }
 
     /// Keep the whole wheel on one display, so a summon near an edge is not half off-screen.

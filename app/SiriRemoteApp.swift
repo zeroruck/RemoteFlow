@@ -376,6 +376,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         touchHandler?.onAppWheelTouch = { [weak wheel] position in
             wheel?.selectTouch(at: position)
         }
+        touchHandler?.onAppWheelLift = { [weak wheel] in
+            wheel?.touchEnded()
+        }
         actionExecutor.onAppWheel = { [weak wheel] in wheel?.toggle() }
         remoteInputHandler?.onAppWheelButton = { [weak wheel] button in
             if button == "select" { wheel?.commit() } else { wheel?.cancel() }
