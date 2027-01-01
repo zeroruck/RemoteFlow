@@ -119,7 +119,9 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
                 productID: intProperty("ProductID"),
                 productName: product,
                 primaryUsagePage: intProperty("PrimaryUsagePage"),
-                primaryUsage: intProperty("PrimaryUsage")
+                primaryUsage: intProperty("PrimaryUsage"),
+                manufacturer: property("Manufacturer") as? String,
+                transport: property("Transport") as? String
               ),
               let raw = property("DeviceAddress") as? String,
               let address = VoiceFrameParser.address(raw) else { continue }

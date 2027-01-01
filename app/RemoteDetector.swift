@@ -65,7 +65,10 @@ class RemoteDetector {
                 [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x0C],   // Consumer Page
                 [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x0D],   // Digitizer / Game Controls
                 [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0xFF00], // Apple vendor-defined
-                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x01],   // Generic Desktop (kept for keyboards/trackpads)
+                // Generic Desktop is narrowed to the remote's Back/Menu usages so a
+                // virtual keyboard such as Karabiner cannot join the match set.
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x01, kIOHIDPrimaryUsageKey: 0x86],
+                [kIOHIDVendorIDKey: vendorID, kIOHIDPrimaryUsagePageKey: 0x01, kIOHIDPrimaryUsageKey: 0x40],
             ])
         }
         // Gen-3 exposes two additional HID-over-GATT report characteristics as usage-page 0x20
@@ -98,19 +101,33 @@ class RemoteDetector {
         // kIOReturnNotPermitted (0xE00002E2) WITHOUT surfacing a prompt — especially when launched
         // as a signed .app — so ask first: this triggers the macOS prompt when the state is
         // undetermined, and tells us clearly when it's denied.
+        var inputMonitoringGranted = true
         if #available(macOS 10.15, *) {
-            let granted = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-            rmDebug("🔐 Input Monitoring access: " + (granted
+            inputMonitoringGranted = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+            rmDebug("🔐 Input Monitoring access: " + (inputMonitoringGranted
                 ? "granted"
                 : "NOT granted — enable RemoteFlow in System Settings → Privacy & Security → Input Monitoring, then relaunch"))
         }
 
+        // IOHIDManagerOpen opens every currently matched device. An unrelated Apple HID
+        // device (Karabiner VirtualHID, Touch ID keyboard vendor page, etc.) can make the
+        // manager return kIOReturnUnsupported (0xE00002C7) even when Input Monitoring is
+        // granted. Only a permission failure is fatal; otherwise keep scheduling and
+        // enumerate, then open the Siri Remote interfaces individually.
         let openResult = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard openResult == kIOReturnSuccess else {
-            rmDebug(String(format: "⚠️ IOHIDManagerOpen failed (IOReturn=0x%X) — likely Input Monitoring not granted", openResult))
+        if SiriRemoteIdentity.hidManagerOpenIsFatal(
+            result: openResult,
+            inputMonitoringGranted: inputMonitoringGranted
+        ) {
+            rmDebug(String(format: "⚠️ IOHIDManagerOpen stopped detection (IOReturn=0x%X) — Input Monitoring not granted", openResult))
             return
         }
-        rmDebug("🛰 IOHIDManagerOpen success")
+        if openResult == kIOReturnSuccess {
+            rmDebug("🛰 IOHIDManagerOpen success")
+        } else {
+            rmDebug(String(format: "⚠️ IOHIDManagerOpen returned 0x%X (%@) — continuing; will open Siri Remote devices individually",
+                           openResult, ioReturnLabel(openResult)))
+        }
 
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
 
@@ -143,11 +160,14 @@ class RemoteDetector {
             let v = hidInt(device, kIOHIDVendorIDKey) ?? -1
             let p = hidInt(device, kIOHIDProductIDKey) ?? -1
             let n = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? "?"
+            let manufacturer = IOHIDDeviceGetProperty(device, kIOHIDManufacturerKey as CFString) as? String ?? "?"
+            let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? "?"
             let pup = hidInt(device, kIOHIDPrimaryUsagePageKey) ?? -1
             let pu  = hidInt(device, kIOHIDPrimaryUsageKey) ?? -1
-            rmDebug(String(format: "🛰 candidate vendor=0x%X product=0x%X usagePage=0x%X usage=0x%X name=%@",
-                           v, p, pup, pu, n))
-            if isSiriRemote(device) {
+            let accepted = isSiriRemote(device)
+            rmDebug(String(format: "🛰 candidate vendor=0x%X product=0x%X usagePage=0x%X usage=0x%X transport=%@ manufacturer=%@ name=%@ accepted=%@",
+                           v, p, pup, pu, transport, manufacturer, n, accepted ? "yes" : "no"))
+            if accepted {
                 rememberRemote(device)
             }
         }
@@ -156,6 +176,17 @@ class RemoteDetector {
         }
     }
     
+    private func ioReturnLabel(_ value: IOReturn) -> String {
+        switch value {
+        case kIOReturnSuccess: return "success"
+        case kIOReturnUnsupported: return "unsupported"
+        case kIOReturnNotPermitted: return "not permitted"
+        case kIOReturnExclusiveAccess: return "exclusive access"
+        case kIOReturnBusy: return "busy"
+        default: return "other"
+        }
+    }
+
     private func hidInt(_ device: IOHIDDevice, _ key: String) -> Int? {
         if let value = IOHIDDeviceGetProperty(device, key as CFString) as? Int {
             return value
@@ -177,12 +208,23 @@ class RemoteDetector {
         let vendorID = hidInt(device, kIOHIDVendorIDKey) ?? -1
         let productID = hidInt(device, kIOHIDProductIDKey)
         let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
+        let manufacturer = IOHIDDeviceGetProperty(device, kIOHIDManufacturerKey as CFString) as? String
+        let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String
+        if SiriRemoteIdentity.isVirtualHIDDevice(
+            productName: productName,
+            manufacturer: manufacturer,
+            transport: transport
+        ) {
+            return false
+        }
         if SiriRemoteIdentity.isSiriRemote(
             vendorID: vendorID,
             productID: productID,
             productName: productName,
             primaryUsagePage: hidInt(device, kIOHIDPrimaryUsagePageKey),
-            primaryUsage: hidInt(device, kIOHIDPrimaryUsageKey)
+            primaryUsage: hidInt(device, kIOHIDPrimaryUsageKey),
+            manufacturer: manufacturer,
+            transport: transport
         ) {
             rememberRemote(device)
             return true

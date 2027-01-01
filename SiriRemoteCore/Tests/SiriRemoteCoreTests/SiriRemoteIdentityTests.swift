@@ -111,4 +111,55 @@ final class SiriRemoteIdentityTests: XCTestCase {
         XCTAssertTrue(SiriRemoteIdentity.isAluminumProductID("0x0316"))
         XCTAssertFalse(SiriRemoteIdentity.isAluminumProductID("0x0266"))
     }
+
+    func testVirtualKarabinerDeviceIsNeverARemote() {
+        XCTAssertTrue(
+            SiriRemoteIdentity.isVirtualHIDDevice(
+                productName: "Karabiner DriverKit VirtualHIDKeyboard 1.8.0",
+                manufacturer: "pqrs.org",
+                transport: "Virtual"
+            )
+        )
+        XCTAssertFalse(
+            SiriRemoteIdentity.isSiriRemote(
+                vendorID: 0x004C,
+                productID: 0x0314,
+                productName: "Karabiner DriverKit VirtualHIDKeyboard 1.8.0",
+                primaryUsagePage: 0xFF00,
+                primaryUsage: 0x0B,
+                manufacturer: "pqrs.org",
+                transport: "Virtual"
+            )
+        )
+        XCTAssertTrue(
+            SiriRemoteIdentity.isSiriRemote(
+                vendorID: 0x004C,
+                productID: 0x0314,
+                productName: "DL2HL1LR17FC",
+                transport: "Bluetooth Low Energy"
+            )
+        )
+    }
+
+    func testOnlyPermissionErrorsAbortHIDDetection() {
+        XCTAssertTrue(
+            SiriRemoteIdentity.hidManagerOpenIsFatal(
+                result: SiriRemoteIdentity.ioReturnNotPermitted,
+                inputMonitoringGranted: true
+            )
+        )
+        XCTAssertTrue(
+            SiriRemoteIdentity.hidManagerOpenIsFatal(result: 0, inputMonitoringGranted: false)
+        )
+        // 0xE00002C7 kIOReturnUnsupported from an unrelated matched device.
+        XCTAssertFalse(
+            SiriRemoteIdentity.hidManagerOpenIsFatal(
+                result: -536870201,
+                inputMonitoringGranted: true
+            )
+        )
+        XCTAssertFalse(
+            SiriRemoteIdentity.hidManagerOpenIsFatal(result: 0, inputMonitoringGranted: true)
+        )
+    }
 }

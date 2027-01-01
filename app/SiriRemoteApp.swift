@@ -399,8 +399,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteDetector = RemoteDetector { [weak self] device in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                let connected = (device != nil)
-                self.remoteInputHandler?.setRemoteDevice(device)
+                let connected = self.remoteInputHandler?.setRemoteDevice(device) ?? false
                 self.menuBarManager.updateConnectionStatus(connected: connected)
                 self.settingsModel?.connected = connected
 
@@ -408,9 +407,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 // this callback can run more than once per physical connect, which would otherwise
                 // stack up identical "Connected" cards.
                 if self.lastConnectedState != connected {
+                    let wasConnected = self.lastConnectedState == true
                     self.lastConnectedState = connected
-                    connected ? self.layerHUD?.showRemoteConnected()
-                              : self.layerHUD?.showRemoteDisconnected()
+                    if connected {
+                        self.layerHUD?.showRemoteConnected()
+                    } else if wasConnected {
+                        self.layerHUD?.showRemoteDisconnected()
+                    }
 
                     // Reconnecting is itself a wake signal: the remote sleeps after a few minutes
                     // idle, so a screen dimmed with the Power button is typically found the next

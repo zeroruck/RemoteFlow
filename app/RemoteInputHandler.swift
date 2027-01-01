@@ -315,7 +315,11 @@ class RemoteInputHandler {
         self.workflowInputRouter = WorkflowInputRouter(executor: workflowExecutor)
     }
     
-    func setRemoteDevice(_ device: IOHIDDevice?) {
+    /// True once at least one remote HID interface has been opened for input.
+    var hasActiveHIDDevice: Bool { !devices.isEmpty }
+
+    @discardableResult
+    func setRemoteDevice(_ device: IOHIDDevice?) -> Bool {
         guard let device = device else {
             releaseAllHeldKeys()
             for d in devices {
@@ -325,10 +329,10 @@ class RemoteInputHandler {
             }
             devices.removeAll()
             isFirstPressAfterConnection = false
-            return
+            return false
         }
         
-        guard !devices.contains(where: { $0 == device }) else { return }
+        guard !devices.contains(where: { $0 == device }) else { return hasActiveHIDDevice }
         
         let usagePage = IOHIDDeviceGetProperty(
             device, kIOHIDPrimaryUsagePageKey as CFString
@@ -386,6 +390,7 @@ class RemoteInputHandler {
                 isFirstPressAfterConnection = true
             }
         }
+        return hasActiveHIDDevice
     }
     
     /// Register a raw input-report callback (voice-capture diagnostic). The buffer must outlive the

@@ -100,6 +100,30 @@ public enum SiriRemoteIdentity {
         return name.contains("remote") || name.contains("siri") || name.contains("apple tv")
     }
 
+    /// Virtual HID sources such as Karabiner-Elements report Apple vendor IDs
+    /// and usage pages that overlap the Siri Remote filters. They are not remotes.
+    public static func isVirtualHIDDevice(
+        productName: String?,
+        manufacturer: String? = nil,
+        transport: String? = nil
+    ) -> Bool {
+        let fields = [productName, manufacturer, transport].compactMap { $0?.lowercased() }
+        return fields.contains { field in
+            field.contains("karabiner")
+                || field.contains("virtualhid")
+                || field.contains("virtual hid")
+                || field == "virtual"
+        }
+    }
+
+    /// `IOHIDManagerOpen` can fail because one unrelated matched device refuses
+    /// to open. Only a permission error should stop detection.
+    public static let ioReturnNotPermitted: Int32 = -536870174 // 0xE00002E2
+
+    public static func hidManagerOpenIsFatal(result: Int32, inputMonitoringGranted: Bool) -> Bool {
+        !inputMonitoringGranted || result == ioReturnNotPermitted
+    }
+
     /// Detector rule: Apple vendor plus a known product ID, a remote-like name,
     /// or a distinctive Siri Remote HID usage for an unknown newer product ID.
     public static func isSiriRemote(
@@ -107,9 +131,14 @@ public enum SiriRemoteIdentity {
         productID: Int?,
         productName: String?,
         primaryUsagePage: Int? = nil,
-        primaryUsage: Int? = nil
+        primaryUsage: Int? = nil,
+        manufacturer: String? = nil,
+        transport: String? = nil
     ) -> Bool {
         guard isAppleVendor(vendorID) else { return false }
+        if isVirtualHIDDevice(productName: productName, manufacturer: manufacturer, transport: transport) {
+            return false
+        }
         if let productID, isKnownProductID(productID) {
             return true
         }

@@ -189,12 +189,16 @@ final class DeviceInfo: ObservableObject {
             let vendorID = int(d, kIOHIDVendorIDKey) ?? -1
             let productID = int(d, kIOHIDProductIDKey)
             let name = IOHIDDeviceGetProperty(d, kIOHIDProductKey as CFString) as? String
+            let manufacturer = IOHIDDeviceGetProperty(d, kIOHIDManufacturerKey as CFString) as? String
+            let transport = IOHIDDeviceGetProperty(d, kIOHIDTransportKey as CFString) as? String
             if SiriRemoteIdentity.isSiriRemote(
                 vendorID: vendorID,
                 productID: productID,
                 productName: name,
                 primaryUsagePage: int(d, kIOHIDPrimaryUsagePageKey),
-                primaryUsage: int(d, kIOHIDPrimaryUsageKey)
+                primaryUsage: int(d, kIOHIDPrimaryUsageKey),
+                manufacturer: manufacturer,
+                transport: transport
             ) {
                 acceptedKeys.insert("\(vendorID):\(productID ?? 0)")
             }
