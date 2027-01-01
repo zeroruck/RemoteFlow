@@ -26,6 +26,9 @@ final class LayoutSupportTests: XCTestCase {
         XCTAssertEqual(Action.mouse(op: "click").displayLabel, "Click")
         XCTAssertEqual(Action.space(direction: -1).displayLabel, "Space ←")
         XCTAssertEqual(Action.space(direction: 1).displayLabel, "Space →")
+        XCTAssertEqual(Action.missionControl.displayLabel, "Mission Control")
+        XCTAssertEqual(Action.appExpose.displayLabel, "App windows")
+        XCTAssertEqual(Action.showDesktop.displayLabel, "Show desktop")
         XCTAssertEqual(Action.mode(to: "music").displayLabel, "Mode: music")
     }
 

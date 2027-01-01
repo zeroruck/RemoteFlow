@@ -35,6 +35,9 @@ final class ConfigWriterTests: XCTestCase {
             .repeatKey(keys: "down", delay: 0.5, interval: 0.02),
             .brightness(0),
             .brightness(0.5),
+            .missionControl,
+            .appExpose,
+            .showDesktop,
         ]
         for action in cases {
             XCTAssertEqual(try roundTrip(action), action, "round trip failed for \(action)")
@@ -79,6 +82,23 @@ final class ConfigWriterTests: XCTestCase {
 
     /// The exact JSON a user writes for a push-to-talk binding must decode to `.pushToTalk` and
     /// encode back to the same shape — like keystroke, whose wire format it mirrors.
+    func testMissionControlActionsParseAndSerialize() throws {
+        let cases: [(String, Action)] = [
+            ("missionControl", .missionControl),
+            ("appExpose", .appExpose),
+            ("showDesktop", .showDesktop),
+        ]
+        for (name, action) in cases {
+            let json = Data(#"{"action":"\#(name)"}"#.utf8)
+            let decoded = try JSONDecoder().decode(Action.self, from: json)
+            XCTAssertEqual(decoded, action)
+            let object = try encodeToObject(decoded)
+            XCTAssertEqual(object["action"] as? String, name)
+            XCTAssertEqual(object.count, 1)
+            XCTAssertEqual(try roundTrip(action), action)
+        }
+    }
+
     func testPushToTalkJSONRoundTrips() throws {
         let json = Data(#"{"action":"pushToTalk","keys":"f17"}"#.utf8)
         let decoded = try JSONDecoder().decode(Action.self, from: json)
