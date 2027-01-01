@@ -80,6 +80,12 @@ final class MacActionExecutor: ActionExecutor {
             WindowControl.close()
         case .appWheel:
             onAppWheel?()
+        case .missionControl:
+            MissionControl.openMissionControl()
+        case .appExpose:
+            MissionControl.openAppExpose()
+        case .showDesktop:
+            MissionControl.showDesktop()
         case .pushToTalk(let keys):
             // The press/release edge dispatch lives in RemoteInputHandler (both edges fire the
             // combo there and never reach the executor). This handles a stray dispatch — e.g. the

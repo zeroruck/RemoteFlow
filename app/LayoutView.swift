@@ -434,7 +434,9 @@ private struct ActionSlotEditor: View {
              applescript = "AppleScript", space = "Switch space", brightness = "Brightness",
              layer = "Layer", mode = "Mode", repeatKey = "Repeat key",
              fullscreen = "Full screen", minimize = "Minimise",
-             closeWindow = "Close window", appWheel = "App wheel"
+             closeWindow = "Close window", appWheel = "App wheel",
+             missionControl = "Mission Control", appExpose = "App windows",
+             showDesktop = "Show desktop"
         var id: String { rawValue }
     }
 
@@ -466,6 +468,9 @@ private struct ActionSlotEditor: View {
                 }
                 Section(tr("Apps & web")) {
                     Text(tr(Kind.appWheel.rawValue)).tag(Kind.appWheel)
+                    Text(tr(Kind.missionControl.rawValue)).tag(Kind.missionControl)
+                    Text(tr(Kind.appExpose.rawValue)).tag(Kind.appExpose)
+                    Text(tr(Kind.showDesktop.rawValue)).tag(Kind.showDesktop)
                     Text(tr(Kind.fullscreen.rawValue)).tag(Kind.fullscreen)
                     Text(tr(Kind.minimize.rawValue)).tag(Kind.minimize)
                     Text(tr(Kind.closeWindow.rawValue)).tag(Kind.closeWindow)
@@ -501,7 +506,8 @@ private struct ActionSlotEditor: View {
         switch kind {
         case .none:
             Text(rf("Inherit or use default", "继承上级或默认操作")).foregroundStyle(.secondary).font(.system(size: 12))
-        case .fullscreen, .minimize, .closeWindow, .appWheel:
+        case .fullscreen, .minimize, .closeWindow, .appWheel,
+             .missionControl, .appExpose, .showDesktop:
             EmptyView()
         case .keystroke, .repeatKey, .pushToTalk:
             HStack {
@@ -582,6 +588,9 @@ private struct ActionSlotEditor: View {
         case .minimize:               kind = .minimize
         case .closeWindow:            kind = .closeWindow
         case .appWheel:               kind = .appWheel
+        case .missionControl:         kind = .missionControl
+        case .appExpose:              kind = .appExpose
+        case .showDesktop:            kind = .showDesktop
         case .repeatKey(let k, let d, let i): kind = .repeatKey; text = k; repDelay = d; repInterval = i
         case .brightness(let v):      kind = .brightness; value = v
         }
@@ -634,6 +643,9 @@ private struct ActionSlotEditor: View {
         case .minimize:    return .minimize
         case .closeWindow: return .closeWindow
         case .appWheel:    return .appWheel
+        case .missionControl: return .missionControl
+        case .appExpose:   return .appExpose
+        case .showDesktop: return .showDesktop
         case .layer:       return pick.isEmpty ? nil : .layer(pick)
         case .mode:        return pick.isEmpty ? nil : .mode(to: pick)
         case .brightness:  return .brightness(value)

@@ -173,6 +173,9 @@ enum ActionVisual {
         case .minimize:    return "arrow.down.right.and.arrow.up.left"
         case .closeWindow: return "xmark.circle.fill"
         case .appWheel:    return "circle.grid.3x3.fill"
+        case .missionControl: return "rectangle.3.group"
+        case .appExpose:   return "macwindow.on.rectangle"
+        case .showDesktop: return "menubar.dock.rectangle"
         case .repeatKey:   return "repeat"
         case .brightness:  return "sun.max.fill"
         }

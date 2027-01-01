@@ -39,6 +39,13 @@ public enum Action: Equatable {
     case closeWindow
     /// Summon the radial app launcher (`settings.appWheel`).
     case appWheel
+    /// Open Mission Control. Not a synthetic Ctrl+Up: WindowServer ignores synthesized
+    /// Space and Mission Control chords, the same way it ignores synthesized Ctrl+Arrow.
+    case missionControl
+    /// App Exposé (Application Windows) for the frontmost app.
+    case appExpose
+    /// Show the desktop.
+    case showDesktop
     // Auto-repeat a keystroke while the button is physically held (HID sends no auto-repeat).
     // `delay` = seconds before repeating starts; `interval` = seconds between repeats.
     case repeatKey(keys: String, delay: Double, interval: Double)
@@ -71,6 +78,9 @@ public extension Action {
         case .minimize:                 return "Minimise"
         case .closeWindow:              return "Close Window"
         case .appWheel:                 return "App Wheel"
+        case .missionControl:           return "Mission Control"
+        case .appExpose:                return "App windows"
+        case .showDesktop:              return "Show desktop"
         case .mode(let to):             return "Mode: \(to)"
         case .layer(let name):          return "Layer: \(name)"
         case .repeatKey(let keys, _, _): return ActionLabel.keystroke(keys) + " ⟳"
@@ -217,6 +227,9 @@ extension Action: Decodable {
         case "minimize":    self = .minimize
         case "closeWindow": self = .closeWindow
         case "appWheel":    self = .appWheel
+        case "missionControl": self = .missionControl
+        case "appExpose":   self = .appExpose
+        case "showDesktop": self = .showDesktop
         case "repeatKey":   self = .repeatKey(keys: try c.decode(String.self, forKey: .keys),
                                               delay: try c.decodeIfPresent(Double.self, forKey: .delay) ?? 0.3,
                                               interval: try c.decodeIfPresent(Double.self, forKey: .interval) ?? 0.045)
@@ -273,6 +286,12 @@ extension Action: Encodable {
             try c.encode("closeWindow", forKey: .action)
         case .appWheel:
             try c.encode("appWheel", forKey: .action)
+        case .missionControl:
+            try c.encode("missionControl", forKey: .action)
+        case .appExpose:
+            try c.encode("appExpose", forKey: .action)
+        case .showDesktop:
+            try c.encode("showDesktop", forKey: .action)
         case .space(let direction):
             try c.encode("space", forKey: .action)
             try c.encode(direction < 0 ? "left" : "right", forKey: .to)

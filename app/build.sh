@@ -46,6 +46,7 @@ SWIFT_FILES=(
     "MacActionExecutor.swift"
     "Spaces.swift"
     "WindowControl.swift"
+    "MissionControl.swift"
     "Brightness.swift"
     "AppWatcher.swift"
     "ConfigStore.swift"
