@@ -52,8 +52,7 @@ struct SettingsView: View {
                     welcome
                 } else if let config = model.config {
                     LayoutView(config: config, onSave: save, learning: $learning, openWheel: { present(.wheel) })
-                        .frame(width: 184, height: 628)
-                        .scaleEffect(scale)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     moreMenu
                         .frame(width: 32, height: 30)
                         .padding(.top, 7).padding(.trailing, 9)

@@ -54,7 +54,6 @@ struct AppWheelSettingsView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .environment(\.editMode, .constant(.active))
                     .frame(height: CGFloat(min(draft.count, 5)) * 54 - 4)
                     .layoutPriority(-1)
                 }
