@@ -48,6 +48,9 @@ cp "$src/mic/captured/srm_captured" "$src/mic/router/srm_router" mic/setup/apply
     mic/captured/au.holodata.SiriRemoteMic.captured.plist LICENSE NOTICE \
     mic/driver/vendor/BlackHole-LICENSE.txt mic/router/Opus-LICENSE.txt "$res/"
 ditto "$src/mic/driver/SiriRemoteMic.driver" "$res/SiriRemoteMic.driver"
+ditto "$src/mic/driver/SiriRemoteMicCaptureTest.app" "$res/SiriRemoteMicCaptureTest.app"
+cp mic/setup/measure-mic.sh "$res/measure-mic.sh"
+chmod 755 "$res/measure-mic.sh"
 sign_component() {
     if (( adhoc )); then
         codesign --force --options runtime --sign - "$1"
@@ -56,7 +59,7 @@ sign_component() {
     fi
     codesign --verify --strict --deep "$1"
 }
-for component in "$res/srm_captured" "$res/srm_router" "$res/SiriRemoteMic.driver"; do
+for component in "$res/srm_captured" "$res/srm_router" "$res/SiriRemoteMic.driver" "$res/SiriRemoteMicCaptureTest.app"; do
     sign_component "$component"
 done
 if (( adhoc )); then

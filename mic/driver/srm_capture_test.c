@@ -124,6 +124,9 @@ int main(int argc, char **argv)
     notify_register_check("io.github.josssphzhou.RemoteFlow.Mic.metrics", &token);
     uint64_t latest = 0, previous = 0;
     int quiet = 0;
+    double windowSquares = 0;
+    float windowPeak = 0;
+    uint64_t windowSamples = 0;
     for (int tick = 0; tick < seconds * 4; ++tick) {
         usleep(250000);
         if (token >= 0) notify_get_state(token, &latest);
@@ -131,6 +134,19 @@ int main(int argc, char **argv)
         quiet = count == previous && count >= 2400 ? quiet + 1 : 0;
         if (waitForVoice && quiet >= 4) break;
         previous = count;
+        if ((tick + 1) % 4 == 0) {
+            const uint64_t total = stats.sampleCount;
+            const double added = stats.sumSquares - windowSquares;
+            const uint64_t samples = total - windowSamples;
+            const double rms = samples == 0 ? 0 : sqrt(added / (double)samples);
+            printf("t=%ds rms=%.6f peak=%.6f samples=%llu\n", (tick + 1) / 4, rms,
+                   stats.peak > windowPeak ? stats.peak : windowPeak,
+                   (unsigned long long)samples);
+            fflush(stdout);
+            windowSquares = stats.sumSquares;
+            windowPeak = stats.peak;
+            windowSamples = total;
+        }
     }
     if (token >= 0) notify_cancel(token);
     printf("lines=%u matched=%u voice=%u decoded=%u\n", (unsigned)(latest >> 48),

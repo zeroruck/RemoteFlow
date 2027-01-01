@@ -22,6 +22,9 @@ struct VoiceFrameParser {
     private(set) var matchedRows = 0
     private(set) var ignoredRows = 0
     private(set) var lastIgnored = ""
+    private(set) var fragmentRows = 0
+    private(set) var lastFragment = ""
+    private(set) var lastLayout = ""
 
     init(remoteProduct: String? = nil, remoteAddress: UInt64? = nil) {
         self.remoteAddress = remoteAddress
@@ -94,8 +97,16 @@ struct VoiceFrameParser {
     }
 
     private mutating func noteIgnored<C: Collection>(handle: Substring, payload: C) where C.Element == Substring {
+        let prefix = payload.prefix(16).joined(separator: " ")
+        // A first ACL fragment returns nil until its continuation arrives. That is
+        // reassembly, not a dropped voice packet.
+        if payload.count >= 4, let flag = UInt8(payload.dropFirst().prefix(1).joined(), radix: 16),
+           flag >> 4 == 2, pending.values.contains(where: { _ in true }) {
+            fragmentRows += 1
+            lastFragment = "handle=\(handle) bytes=\(payload.count) prefix=\(prefix)"
+            return
+        }
         ignoredRows += 1
-        let prefix = payload.prefix(8).joined(separator: " ")
         lastIgnored = "handle=\(handle) bytes=\(payload.count) prefix=\(prefix)"
     }
 
@@ -153,13 +164,43 @@ struct VoiceFrameParser {
         // Firmware assigns the GATT value handle. Bind only after a complete Opus notification.
         let attribute = UInt16(data[5]) | UInt16(data[6]) << 8
         guard attribute != 0, voiceAttribute == nil || voiceAttribute == attribute else { return nil }
+        if let frame = gen3Frame(data, size: size, handle: handle, attribute: attribute) {
+            lastLayout = "gen3"
+            if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
+            return frame
+        }
+        if let frame = gen2Frame(data, size: size, handle: handle, attribute: attribute) {
+            lastLayout = "gen2"
+            if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
+            return frame
+        }
+        return nil
+    }
+
+    /// Gen-3 ATT value: marker, sequence, Opus length, then TOC 0xB8.
+    private mutating func gen3Frame(_ data: [UInt8], size: Int, handle: Int, attribute: UInt16) -> RemoteVoiceFrame? {
+        guard data.count > 12 else { return nil }
         let payloadSize = Int(data[11])
         if payloadSize >= 2 && 12 + payloadSize <= size { candidates += 1 }
         guard payloadSize >= 2, 12 + payloadSize <= size, data[12] == 0xB8 else { return nil }
-        if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
         return RemoteVoiceFrame(connectionHandle: String(format: "0x%04X", handle),
                                 attributeHandle: attribute,
                                 sequence: UInt16(data[9]) | UInt16(data[10]) << 8,
                                 opusPayload: Data(data[12..<(12 + payloadSize)]))
+    }
+
+    /// Gen-2 ATT value starts with 0x10. The byte before TOC 0xB8 is the Opus length.
+    /// Jack-R1 and open-appleremote both decode that length-prefixed packet.
+    private func gen2Frame(_ data: [UInt8], size: Int, handle: Int, attribute: UInt16) -> RemoteVoiceFrame? {
+        guard data.count > 14, data[7] == 0x10 else { return nil }
+        let value = Array(data[7..<min(data.count, size)])
+        guard let toc = value.firstIndex(of: 0xB8), toc >= 1, toc <= 12 else { return nil }
+        let payloadSize = Int(value[toc - 1])
+        guard payloadSize >= 2, toc + payloadSize <= value.count else { return nil }
+        let sequence = value.count > 4 ? UInt16(value[4]) : 0
+        return RemoteVoiceFrame(connectionHandle: String(format: "0x%04X", handle),
+                                attributeHandle: attribute,
+                                sequence: sequence,
+                                opusPayload: Data(value[toc..<(toc + payloadSize)]))
     }
 }
