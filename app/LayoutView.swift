@@ -541,7 +541,7 @@ private struct ActionSlotEditor: View {
         case .workflow:
             enumPicker(WorkflowIntent.allCases.map(\.rawValue))
         case .media:  enumPicker(["playpause","next","previous","volup","voldown","mute"])
-        case .mouse:  enumPicker(["click","rightclick","scroll","move"])
+        case .mouse:  enumPicker(["click","rightclick","back","forward","scroll","move"])
         case .space:  enumPicker(["left","right"])
         case .mode:   enumPicker(modeNames.isEmpty ? ["global"] : modeNames)
         case .layer:

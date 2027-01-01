@@ -162,6 +162,8 @@ private enum ActionLabel {
         switch op.lowercased() {
         case "click":      return "Click"
         case "rightclick": return "Right-click"
+        case "back":       return "Back"
+        case "forward":    return "Forward"
         case "move":       return "Move"
         case "scroll":     return "Scroll"
         default:           return op

@@ -22,6 +22,8 @@ final class ConfigWriterTests: XCTestCase {
             .pushToTalk(keys: "cmd+shift+d"),
             .media(key: "playpause"),
             .mouse(op: "rightclick"),
+            .mouse(op: "back"),
+            .mouse(op: "forward"),
             .launch(app: "Safari", url: nil),
             .launch(app: nil, url: "https://example.com/a/b"),
             .launch(app: "Notes", url: "x-notes://showNote"),
@@ -96,6 +98,18 @@ final class ConfigWriterTests: XCTestCase {
             XCTAssertEqual(object["action"] as? String, name)
             XCTAssertEqual(object.count, 1)
             XCTAssertEqual(try roundTrip(action), action)
+        }
+    }
+
+    func testMouseBackAndForwardJSONRoundTrips() throws {
+        for op in ["back", "forward"] {
+            let json = Data(#"{"action":"mouse","op":"\#(op)"}"#.utf8)
+            let decoded = try JSONDecoder().decode(Action.self, from: json)
+            XCTAssertEqual(decoded, .mouse(op: op))
+            let object = try encodeToObject(decoded)
+            XCTAssertEqual(object["action"] as? String, "mouse")
+            XCTAssertEqual(object["op"] as? String, op)
+            XCTAssertEqual(try roundTrip(decoded), decoded)
         }
     }
 
