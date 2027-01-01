@@ -390,7 +390,7 @@ private final class Router {
         }
     }
 
-    private func logSignalIfDue(force: Bool = false) {
+    func logSignalIfDue(force: Bool = false) {
         let now = clock_gettime_nsec_np(CLOCK_MONOTONIC)
         guard force || now - signalStarted >= 1_000_000_000 else { return }
         let rms = signalSamples == 0 ? 0 : sqrt(signalSquares / Double(signalSamples))
