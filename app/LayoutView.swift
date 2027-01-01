@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 import UniformTypeIdentifiers
 
 struct LayoutView: View {
@@ -653,7 +654,9 @@ private struct ActionSlotEditor: View {
     }
 }
 
-/// Records a single combination only while this button is first responder.
+/// Records one combination. The mapping editor is a popover in a menu-bar app, so the
+/// button cannot rely on becoming first responder: Record activates the app, makes the
+/// popover key, and listens with a local monitor plus an event tap while recording.
 private struct KeyCapture: NSViewRepresentable {
     @Binding var value: String
 
@@ -671,10 +674,20 @@ private struct KeyCapture: NSViewRepresentable {
         button.assign = { value = $0 }
     }
 
+    static func dismantleNSView(_ button: CaptureButton, coordinator: ()) {
+        button.stopRecording(commit: nil)
+    }
+
     final class CaptureButton: NSButton {
         var assign: ((String) -> Void)?
         private var recording = false
+        private var heldModifiers: KeyChordFormat.Modifiers = []
+        private var monitor: Any?
+        private var tap: CFMachPort?
+        private var tapSource: CFRunLoopSource?
         override var acceptsFirstResponder: Bool { true }
+
+        deinit { stopCapture() }
 
         func refresh() {
             title = recording ? rf("Press keys…", "请按键…") : rf("Record", "录制")
@@ -682,60 +695,184 @@ private struct KeyCapture: NSViewRepresentable {
         }
 
         @objc func toggle() {
-            guard let window, window.makeFirstResponder(self) else { return }
-            recording.toggle()
-            refresh()
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+            _ = window?.makeFirstResponder(self)
+            if recording {
+                stopRecording(commit: nil)
+            } else {
+                recording = true
+                heldModifiers = []
+                refresh()
+                startCapture()
+            }
         }
 
-        override func resignFirstResponder() -> Bool {
-            recording = false
-            refresh()
-            return super.resignFirstResponder()
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { stopRecording(commit: nil) }
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            if recording, window?.firstResponder === self, event.type == .keyDown {
-                record(event)
+            if recording, event.type == .keyDown {
+                handleKeyDown(keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.isARepeat)
                 return true
             }
             return super.performKeyEquivalent(with: event)
         }
 
         override func keyDown(with event: NSEvent) {
-            if recording { record(event) } else { super.keyDown(with: event) }
+            if recording {
+                handleKeyDown(keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.isARepeat)
+            } else {
+                super.keyDown(with: event)
+            }
         }
 
-        private func record(_ event: NSEvent) {
-            if event.isARepeat { return }
-            if event.keyCode == 53 {
-                recording = false
-                refresh()
+        override func flagsChanged(with event: NSEvent) {
+            if recording {
+                handleFlags(event.modifierFlags)
+            } else {
+                super.flagsChanged(with: event)
+            }
+        }
+
+        fileprivate func handleTap(type: CGEventType, keyCode: UInt16, flags: CGEventFlags, isRepeat: Bool) {
+            guard recording else { return }
+            if type == .flagsChanged {
+                handleFlags(Self.modifierFlags(from: flags))
+            } else if type == .keyDown {
+                handleKeyDown(keyCode: keyCode, flags: Self.modifierFlags(from: flags), isRepeat: isRepeat)
+            }
+        }
+
+        fileprivate var eventTap: CFMachPort? { tap }
+
+        private func startCapture() {
+            stopCapture()
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+                guard let self, self.recording else { return event }
+                if event.type == .flagsChanged {
+                    self.handleFlags(event.modifierFlags)
+                } else {
+                    self.handleKeyDown(keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.isARepeat)
+                }
+                return nil
+            }
+            startTap()
+        }
+
+        private func startTap() {
+            let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+            guard let created = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .defaultTap,
+                eventsOfInterest: CGEventMask(mask),
+                callback: { _, type, event, refcon in
+                    guard let refcon else { return Unmanaged.passUnretained(event) }
+                    let button = Unmanaged<CaptureButton>.fromOpaque(refcon).takeUnretainedValue()
+                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                        if let tap = button.eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
+                        return Unmanaged.passUnretained(event)
+                    }
+                    guard button.recording else { return Unmanaged.passUnretained(event) }
+                    let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+                    let flags = event.flags
+                    let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+                    DispatchQueue.main.async {
+                        button.handleTap(type: type, keyCode: keyCode, flags: flags, isRepeat: isRepeat)
+                    }
+                    return nil
+                },
+                userInfo: Unmanaged.passUnretained(self).toOpaque()
+            ) else {
+                rmDebug("⌨️ Record: event tap unavailable — system shortcuts may not be captured")
                 return
             }
-            guard let key = Self.names[event.keyCode] else { NSSound.beep(); return }
-            var tokens = [String]()
-            let flags = event.modifierFlags
-            if flags.contains(.control) { tokens.append("ctrl") }
-            if flags.contains(.option) { tokens.append("opt") }
-            if flags.contains(.shift) { tokens.append("shift") }
-            if flags.contains(.command) { tokens.append("cmd") }
-            tokens.append(key)
-            recording = false
-            refresh()
-            assign?(tokens.joined(separator: "+"))
+            tap = created
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+            tapSource = source
+            if let source {
+                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            }
+            CGEvent.tapEnable(tap: created, enable: true)
         }
 
-        // Use the same physical key codes as KeyMap, independent of the input language.
-        private static let names: [UInt16: String] = {
-            var names = [UInt16: String]()
-            let symbols = "abcdefghijklmnopqrstuvwxyz0123456789[]-=`;'/.,\\"
-            let special = ["up", "down", "left", "right", "return", "space", "tab",
-                           "delete", "home", "end", "pageup", "pagedown"]
-            for token in special + symbols.map({ String($0) }) {
-                if let code = KeyMap.parse(token)?.mainKey { names[code] = token }
+        private func stopCapture() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
             }
-            return names
-        }()
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: false)
+            }
+            if let tapSource {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes)
+            }
+            tap = nil
+            tapSource = nil
+        }
+
+        fileprivate func stopRecording(commit combo: String?) {
+            guard recording || combo != nil else {
+                stopCapture()
+                return
+            }
+            recording = false
+            heldModifiers = []
+            stopCapture()
+            refresh()
+            if let combo { assign?(combo) }
+        }
+
+        private func handleKeyDown(keyCode: UInt16, flags: NSEvent.ModifierFlags, isRepeat: Bool) {
+            guard recording, !isRepeat else { return }
+            if keyCode == KeyChordFormat.escapeKeyCode {
+                stopRecording(commit: nil)
+                return
+            }
+            if KeyChordFormat.modifierKeyCodes.contains(keyCode) { return }
+            guard let combo = KeyChordFormat.combo(keyCode: keyCode, modifiers: Self.modifiers(from: flags)) else {
+                NSSound.beep()
+                return
+            }
+            stopRecording(commit: combo)
+        }
+
+        private func handleFlags(_ flags: NSEvent.ModifierFlags) {
+            guard recording else { return }
+            let current = Self.modifiers(from: flags)
+            if !current.isEmpty {
+                heldModifiers.formUnion(current)
+                return
+            }
+            // All modifiers are up. A modifier-only chord finishes here; a chord that already
+            // included a main key was committed on key-down.
+            if let combo = KeyChordFormat.modifierChord(heldModifiers) {
+                stopRecording(commit: combo)
+            }
+        }
+
+        private static func modifiers(from flags: NSEvent.ModifierFlags) -> KeyChordFormat.Modifiers {
+            var modifiers: KeyChordFormat.Modifiers = []
+            if flags.contains(.control) { modifiers.insert(.control) }
+            if flags.contains(.option) { modifiers.insert(.option) }
+            if flags.contains(.shift) { modifiers.insert(.shift) }
+            if flags.contains(.command) { modifiers.insert(.command) }
+            if flags.contains(.function) { modifiers.insert(.function) }
+            return modifiers
+        }
+
+        private static func modifierFlags(from flags: CGEventFlags) -> NSEvent.ModifierFlags {
+            var result: NSEvent.ModifierFlags = []
+            if flags.contains(.maskControl) { result.insert(.control) }
+            if flags.contains(.maskAlternate) { result.insert(.option) }
+            if flags.contains(.maskShift) { result.insert(.shift) }
+            if flags.contains(.maskCommand) { result.insert(.command) }
+            if flags.contains(.maskSecondaryFn) { result.insert(.function) }
+            return result
+        }
     }
 }
 
