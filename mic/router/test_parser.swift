@@ -66,6 +66,10 @@ enum VoiceFrameParserTest {
               binary.ingest(start.dropFirst(7)).isEmpty,
               binary.ingest(end).first?.opusPayload == frame.opusPayload
         else { fail("binary and text reassembly disagree") }
+        var unknown = VoiceFrameParser(remoteProduct: "Siri Remote")
+        let odd = label + "A2 24 04 00 11 22 33 44"
+        guard unknown.parse(odd) == nil, unknown.ignoredRows == 1,
+              unknown.lastIgnored.contains("bytes=8") else { fail("unknown payload must be recorded") }
         print("parser test: PASS")
     }
 }

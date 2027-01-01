@@ -20,6 +20,8 @@ struct VoiceFrameParser {
 
     private let remoteAddress: UInt64?
     private(set) var matchedRows = 0
+    private(set) var ignoredRows = 0
+    private(set) var lastIgnored = ""
 
     init(remoteProduct: String? = nil, remoteAddress: UInt64? = nil) {
         self.remoteAddress = remoteAddress
@@ -64,8 +66,10 @@ struct VoiceFrameParser {
                     matchedRows += 1
                 }
                 guard columns[4] == "RECV" else { return nil }
-                return parsePayload(columns[5].split(whereSeparator: { $0.isWhitespace }),
-                                    handleField: columns[3], name: "")
+                let payload = columns[5].split(whereSeparator: { $0.isWhitespace })
+                let frame = parsePayload(payload, handleField: columns[3], name: "")
+                if frame == nil { noteIgnored(handle: columns[3], payload: payload) }
+                return frame
             }
             guard columns.count == 5 else { return nil }
         }
@@ -83,7 +87,16 @@ struct VoiceFrameParser {
                     || (remoteAddress != nil && Self.address(name) == remoteAddress) else { return nil }
             matchedRows += 1
         }
-        return parsePayload(fields[(index + 1)...], handleField: fields[index - 1], name: name)
+        let payload = fields[(index + 1)...]
+        let frame = parsePayload(payload, handleField: fields[index - 1], name: name)
+        if frame == nil { noteIgnored(handle: fields[index - 1], payload: payload) }
+        return frame
+    }
+
+    private mutating func noteIgnored<C: Collection>(handle: Substring, payload: C) where C.Element == Substring {
+        ignoredRows += 1
+        let prefix = payload.prefix(8).joined(separator: " ")
+        lastIgnored = "handle=\(handle) bytes=\(payload.count) prefix=\(prefix)"
     }
 
     private mutating func parsePayload<C: Collection>(_ hex: C, handleField: Substring, name: String)

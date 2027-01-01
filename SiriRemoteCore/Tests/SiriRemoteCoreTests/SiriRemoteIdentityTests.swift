@@ -41,6 +41,18 @@ final class SiriRemoteIdentityTests: XCTestCase {
             iface(product: 0x0314, name: "DL2HL1LR17FC", transport: "Bluetooth Low Energy", page: 0xFF00, usage: 0x0B),
         ]
         XCTAssertTrue(SiriRemoteIdentity.isSiriRemoteProduct(interfaces))
+        let classicTransport = interfaces.map {
+            SiriRemoteIdentity.HIDInterfaceDescriptor(
+                vendorID: $0.vendorID,
+                productID: $0.productID,
+                productName: $0.productName,
+                transport: "Bluetooth",
+                usagePage: $0.usagePage,
+                usage: $0.usage
+            )
+        }
+        XCTAssertTrue(SiriRemoteIdentity.isSiriRemoteProduct(classicTransport),
+                      "known gen-2 product ID must still be selected for the microphone")
         XCTAssertTrue(
             SiriRemoteIdentity.isSiriRemote(
                 vendorID: 0x004C,
