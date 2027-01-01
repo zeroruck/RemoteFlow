@@ -93,6 +93,26 @@ private enum RouterError: Error, CustomStringConvertible {
     }
 }
 
+private enum MicLog {
+    static let directory = "/Library/Logs/SiriRemoteMic"
+    static let path = directory + "/router.log"
+
+    static func write(_ message: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        fputs("srm_router: \(message)\n", stderr)
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o755])
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o644])
+        }
+        guard let handle = FileHandle(forWritingAtPath: path) else { return }
+        defer { try? handle.close() }
+        handle.seekToEndOfFile()
+        if let data = line.data(using: .utf8) { handle.write(data) }
+        chmod(path, 0o644)
+    }
+}
+
 private func connectedRemoteParser() throws -> VoiceFrameParser {
     #if SRM_OFFLINE_TEST
     return VoiceFrameParser(remoteProduct: "TESTREMOTE01", remoteAddress: 0x0212345678AB)
@@ -102,7 +122,7 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
     else { throw RouterError.runtime("cannot enumerate connected HID devices") }
     defer { IOObjectRelease(iterator) }
 
-    var grouped: [UInt64: (name: String, interfaces: [SiriRemoteIdentity.HIDInterfaceDescriptor])] = [:]
+    var grouped: [UInt64: (name: String, productID: Int?, interfaces: [SiriRemoteIdentity.HIDInterfaceDescriptor])] = [:]
     while case let service = IOIteratorNext(iterator), service != 0 {
         defer { IOObjectRelease(service) }
         func property(_ key: String) -> AnyObject? {
@@ -127,18 +147,24 @@ private func connectedRemoteParser() throws -> VoiceFrameParser {
             usagePage: intProperty("PrimaryUsagePage"),
             usage: intProperty("PrimaryUsage")
         )
-        var entry = grouped[address] ?? (product, [])
+        var entry = grouped[address] ?? (product, intProperty("ProductID"), [])
         entry.interfaces.append(descriptor)
         grouped[address] = entry
     }
-    var remotes: [UInt64: String] = [:]
-    for (address, entry) in grouped where SiriRemoteIdentity.isSiriRemoteProduct(entry.interfaces) {
-        remotes[address] = entry.name
+    var remotes: [UInt64: (name: String, productID: Int?)] = [:]
+    for (address, entry) in grouped {
+        let accepted = SiriRemoteIdentity.isSiriRemoteProduct(entry.interfaces)
+        let product = entry.productID.map { String(format: "0x%04X", $0) } ?? "unknown"
+        MicLog.write("remote candidate product=\(product) name=\(entry.name) interfaces=\(entry.interfaces.count) accepted=\(accepted)")
+        if accepted { remotes[address] = (entry.name, entry.productID) }
     }
-    guard remotes.count == 1, let (address, product) = remotes.first else {
+    guard remotes.count == 1, let (address, remote) = remotes.first else {
+        MicLog.write("refusing to start: expected exactly one Siri Remote, found \(remotes.count)")
         throw RouterError.runtime("connect exactly one Siri Remote (2nd-, 3rd-, or 4th-generation)")
     }
-    return VoiceFrameParser(remoteProduct: product, remoteAddress: address)
+    let product = remote.productID.map { String(format: "0x%04X (%d)", $0, $0) } ?? "unknown"
+    MicLog.write("selected remote product=\(product) name=\(remote.name)")
+    return VoiceFrameParser(remoteProduct: remote.name, remoteAddress: address)
     #endif
 }
 
@@ -216,6 +242,7 @@ private final class Router {
     init(options: RouterOptions) throws {
         self.options = options
         self.metrics = options.liveRemote ? LiveMetrics() : nil
+        if options.liveRemote { MicLog.write("router starting live remote capture") }
         self.parser = options.liveRemote ? try connectedRemoteParser() : VoiceFrameParser()
         guard let decoder = OpusVoiceDecoder(sampleRate: 48000) else {
             throw RouterError.runtime("could not create the 48 kHz mono Opus decoder")
@@ -287,7 +314,13 @@ private final class Router {
 
     func consume(_ line: String) throws {
         stats.inputLines += 1
-        guard let frame = parser.parse(line) else { return }
+        let ignoredBefore = parser.ignoredRows
+        guard let frame = parser.parse(line) else {
+            if parser.ignoredRows != ignoredBefore && (parser.ignoredRows <= 8 || parser.ignoredRows % 50 == 0) {
+                MicLog.write("ignored voice-like row \(parser.ignoredRows): \(parser.lastIgnored)")
+            }
+            return
+        }
         try consume(frame)
     }
 
@@ -321,6 +354,9 @@ private final class Router {
         }
         try publish(samples)
         stats.decodedFrames += 1
+        if stats.decodedFrames == 1 || stats.decodedFrames % 50 == 0 {
+            MicLog.write("frames received=\(stats.voiceFrames) decoded=\(stats.decodedFrames)")
+        }
 
         if options.replayRealtime {
             let duration = Double(samples.count) / 48000.0
@@ -450,6 +486,7 @@ enum SiriRemoteMicRouterMain {
             try router.finish()
             if options.liveRemote && gInterrupted != 0 { exit(128 + gInterrupted) }
             let stats = router.stats
+            MicLog.write("finished lines=\(stats.inputLines) voice=\(stats.voiceFrames) decoded=\(stats.decodedFrames) bad=\(stats.decodeErrors)")
             let rms = stats.decodedSamples == 0
                 ? 0.0
                 : (stats.sumSquares / Double(stats.decodedSamples)).squareRoot()
@@ -475,6 +512,7 @@ enum SiriRemoteMicRouterMain {
         } catch RouterError.help {
             printUsage()
         } catch {
+            MicLog.write("refused: \(error)")
             fputs("srm_router: \(error)\n", stderr)
             printUsage()
             exit(2)

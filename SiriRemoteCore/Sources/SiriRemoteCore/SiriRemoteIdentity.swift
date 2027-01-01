@@ -175,7 +175,10 @@ public enum SiriRemoteIdentity {
         if let productID = descriptor.productID, isMagicInputProductID(productID) {
             return true
         }
-        if isClassicBluetoothTransport(descriptor.transport) {
+        // A known remote ID is accepted even if the HID transport string is the
+        // generic "Bluetooth". Classic Bluetooth still rejects every other device.
+        if isClassicBluetoothTransport(descriptor.transport),
+           !(descriptor.productID.map(isKnownProductID) ?? false) {
             return true
         }
         if isPointerOrKeyboardMinorType(descriptor.minorType) {
