@@ -2658,7 +2658,6 @@ static Boolean	BlackHole_HasDeviceProperty(AudioServerPlugInDriverRef inDriver, 
 		case kAudioDevicePropertyClockDomain:
 		case kAudioDevicePropertyDeviceIsAlive:
 		case kAudioDevicePropertyDeviceIsRunning:
-		case kAudioDevicePropertyDeviceIsRunningSomewhere:
 		case kAudioObjectPropertyControlList:
 		case kAudioDevicePropertyNominalSampleRate:
 		case kAudioDevicePropertyAvailableNominalSampleRates:
@@ -2723,7 +2722,6 @@ static OSStatus	BlackHole_IsDevicePropertySettable(AudioServerPlugInDriverRef in
 		case kAudioDevicePropertyClockDomain:
 		case kAudioDevicePropertyDeviceIsAlive:
 		case kAudioDevicePropertyDeviceIsRunning:
-		case kAudioDevicePropertyDeviceIsRunningSomewhere:
 		case kAudioDevicePropertyDeviceCanBeDefaultDevice:
 		case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
 		case kAudioDevicePropertyLatency:
@@ -2823,7 +2821,6 @@ static OSStatus	BlackHole_GetDevicePropertyDataSize(AudioServerPlugInDriverRef i
 			break;
 
 		case kAudioDevicePropertyDeviceIsRunning:
-		case kAudioDevicePropertyDeviceIsRunningSomewhere:
 			*outDataSize = sizeof(UInt32);
 			break;
 
@@ -3099,7 +3096,6 @@ static OSStatus	BlackHole_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			break;
 
         case kAudioDevicePropertyDeviceIsRunning:
-        case kAudioDevicePropertyDeviceIsRunningSomewhere:
             //    This property returns whether or not IO is running for the device. Note that
             //    we need to take both the state lock to check this value for thread safety.
             FailWithAction(inDataSize < sizeof(UInt32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "BlackHole_GetDevicePropertyData: not enough space for the return value of kAudioDevicePropertyDeviceIsRunning for the device");
