@@ -53,9 +53,29 @@ jobs:
           else
             gh release create "$TAG" --title "RemoteFlow gen-2 preview" --notes-file dist/gen2-preview-notes.md --prerelease --target "${{ github.sha }}"
           fi
-          gh release upload "$TAG" \
-            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip \
-            dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip.sha256 \
-            dist/build/ci/RemoteFlow-Mic-arm64.zip \
-            dist/build/ci/RemoteFlow-Mic-arm64.zip.sha256 \
-            --clobber
+          upload() {
+            gh release upload "$TAG" \
+              dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip \
+              dist/build/ci/RemoteFlow-0.1.0-gen2-arm64.zip.sha256 \
+              dist/build/ci/RemoteFlow-Mic-arm64.zip \
+              dist/build/ci/RemoteFlow-Mic-arm64.zip.sha256 \
+              --clobber
+          }
+          attempt=1
+          until upload; do
+            if [ "$attempt" -ge 4 ]; then
+              echo "release upload failed after $attempt attempts"
+              exit 1
+            fi
+            echo "release upload failed (attempt $attempt); retrying"
+            sleep $((attempt * 8))
+            attempt=$((attempt + 1))
+          done
+          assets="$(gh release view "$TAG" --json assets --jq '[.assets[].name] | join(" ")')"
+          for name in RemoteFlow-0.1.0-gen2-arm64.zip RemoteFlow-0.1.0-gen2-arm64.zip.sha256 \
+                      RemoteFlow-Mic-arm64.zip RemoteFlow-Mic-arm64.zip.sha256; do
+            case " $assets " in
+              *" $name "*) ;;
+              *) echo "missing release asset: $name"; exit 1 ;;
+            esac
+          done

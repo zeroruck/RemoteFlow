@@ -386,9 +386,9 @@ struct SettingsView: View {
     private var buttonsSection: some View {
         Section {
             slider(icon: "clock", title: tr("Long-press time"),
-                   value: $model.tune.holdThreshold, range: 0.2...1.2,
+                   value: holdThresholdBinding, range: 0.1...1.2, step: 0.05,
                    minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                   display: { String(format: "%.1fs", $0) })
+                   display: { String(format: "%.2fs", $0) })
             slider(icon: "hand.tap.fill", title: tr("Double-tap speed"),
                    value: $model.tune.doubleTapWindow, range: 0.15...0.6,
                    minIcon: "hare.fill", maxIcon: "tortoise.fill",
@@ -516,8 +516,30 @@ struct SettingsView: View {
         }
     }
 
+    /// Show the configured hold time as-is. A SwiftUI slider writes its range minimum back
+    /// when the stored value sits below that minimum, which used to turn 0.15 into 0.2 as
+    /// soon as Settings opened. Values already inside 0.1...1.2 are left untouched.
+    private var holdThresholdBinding: Binding<Double> {
+        Binding(
+            get: { model.tune.holdThreshold },
+            set: { proposed in
+                let current = model.tune.holdThreshold
+                if current >= 0.1, current <= 1.2, abs(proposed - current) < 0.000_5 {
+                    return
+                }
+                // A hand-edited value outside the slider stays until the thumb actually moves.
+                if current < 0.1 || current > 1.2 {
+                    let thumb = min(1.2, max(0.1, current))
+                    if abs(proposed - thumb) < 0.000_5 { return }
+                }
+                model.tune.holdThreshold = min(1.2, max(0.1, proposed))
+            }
+        )
+    }
+
     private func slider(icon: String, title: String, value: Binding<Double>,
-                        range: ClosedRange<Double>, minIcon: String, maxIcon: String,
+                        range: ClosedRange<Double>, step: Double? = nil,
+                        minIcon: String, maxIcon: String,
                         display: @escaping (Double) -> String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -530,7 +552,11 @@ struct SettingsView: View {
             }
             HStack(spacing: 9) {
                 Image(systemName: minIcon).font(.system(size: 11)).foregroundStyle(.tertiary)
-                Slider(value: value, in: range)
+                if let step {
+                    Slider(value: value, in: range, step: step)
+                } else {
+                    Slider(value: value, in: range)
+                }
                 Image(systemName: maxIcon).font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }
