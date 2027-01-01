@@ -66,7 +66,8 @@ struct TouchMonitorView: View {
     // The pad, drawn at its real aspect ratio, with each contact as an ellipse of the reported size.
     private var padView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("触摸面  \(Int(model.surface.width) / 100)×\(Int(model.surface.height) / 100) mm")
+            Text(rf("Touch surface  \(Int(model.surface.width) / 100)×\(Int(model.surface.height) / 100) mm",
+                    "触摸面  \(Int(model.surface.width) / 100)×\(Int(model.surface.height) / 100) mm"))
                 .font(.caption).foregroundStyle(.secondary)
             Canvas { ctx, size in
                 let rect = CGRect(origin: .zero, size: size)
@@ -144,22 +145,22 @@ struct TouchMonitorView: View {
                 Circle()
                     .fill(t == nil ? Color.gray : (t!.isHovering ? .orange : .accentColor))
                     .frame(width: 9, height: 9)
-                Text(t?.stateName ?? "无接触").font(.system(.body, design: .monospaced)).bold()
+                Text(t?.stateName ?? rf("No contact", "无接触")).font(.system(.body, design: .monospaced)).bold()
                 if let t = t, t.isHovering {
-                    Text("悬空").font(.caption).foregroundStyle(.orange)
+                    Text(rf("Hovering", "悬空")).font(.caption).foregroundStyle(.orange)
                 }
             }
             .padding(.bottom, 2)
 
-            row("接触点", "\(model.touches.count)")
+            row(rf("Contacts", "接触点"), "\(model.touches.count)")
             if let t = t {
-                row("归一化", String(format: "%.4f , %.4f", t.normalized.x, t.normalized.y))
-                row("绝对 mm", String(format: "%.2f , %.2f", t.absoluteMM.x, t.absoluteMM.y))
-                row("速度", String(format: "%.2f , %.2f", t.velocity.x, t.velocity.y))
+                row(rf("Normalized", "归一化"), String(format: "%.4f , %.4f", t.normalized.x, t.normalized.y))
+                row(rf("Absolute mm", "绝对 mm"), String(format: "%.2f , %.2f", t.absoluteMM.x, t.absoluteMM.y))
+                row(rf("Velocity", "速度"), String(format: "%.2f , %.2f", t.velocity.x, t.velocity.y))
                 Divider().padding(.vertical, 3)
                 row("zTotal", String(format: "%.4f", t.zTotal))
                 row("zDensity", String(format: "%.4f", t.zDensity))
-                row("接触椭圆", String(format: "%.2f × %.2f mm", t.majorAxis, t.minorAxis))
+                row(rf("Contact ellipse", "接触椭圆"), String(format: "%.2f × %.2f mm", t.majorAxis, t.minorAxis))
                 row("angle", String(format: "%.3f", t.angle))
                 Divider().padding(.vertical, 3)
                 row("fingerID", "\(t.fingerID)")
@@ -167,10 +168,10 @@ struct TouchMonitorView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                row("本次峰值 z", String(format: "%.3f", model.peakZ))
-                Button("清零") { model.resetPeaks() }.controlSize(.small)
+                row(rf("Peak z", "本次峰值 z"), String(format: "%.3f", model.peakZ))
+                Button(rf("Reset", "清零")) { model.resetPeaks() }.controlSize(.small)
             }
-            row("最低非零 z", String(format: "%.3f", model.hoverFloor))
+            row(rf("Lowest nonzero z", "最低非零 z"), String(format: "%.3f", model.hoverFloor))
         }
         .frame(minWidth: 250, alignment: .leading)
     }
@@ -178,7 +179,7 @@ struct TouchMonitorView: View {
     private func row(_ k: String, _ v: String) -> some View {
         HStack(spacing: 8) {
             Text(k).font(.caption).foregroundStyle(.secondary)
-                .frame(width: 74, alignment: .leading)
+                .frame(width: 120, alignment: .leading)
             Text(v).font(.system(.caption, design: .monospaced))
         }
     }
@@ -186,7 +187,8 @@ struct TouchMonitorView: View {
     // The history plot: an approaching finger reads as a rising curve, which a live number cannot show.
     private var zPlot: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("zTotal 时间曲线(最近约 4 秒) — 红线以下为悬空")
+            Text(rf("zTotal over the last ~4 seconds — below the red line is hover",
+                    "zTotal 时间曲线(最近约 4 秒) — 红线以下为悬空"))
                 .font(.caption).foregroundStyle(.secondary)
             Canvas { ctx, size in
                 ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6),
@@ -222,7 +224,7 @@ final class TouchMonitorWindowController {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 450),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                          backing: .buffered, defer: false)
-        w.title = "Siri Remote — 触摸监视"
+        w.title = rf("Siri Remote — Touch Monitor", "Siri Remote — 触摸监视")
         w.contentView = NSHostingView(rootView: TouchMonitorView(model: model))
         w.center()
         w.isReleasedWhenClosed = false

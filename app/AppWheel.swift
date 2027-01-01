@@ -187,7 +187,7 @@ struct AppWheelView: View {
                 if let failed = model.failure {
                     // The pick isn't installed — say so where the name would have been, in a warning
                     // tint, rather than collapsing as if nothing was pressed.
-                    Text("『\(failed)』未安装")
+                    Text(rf("\(failed) is not installed", "『\(failed)』未安装"))
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.orange)
                 } else if let i = model.highlighted, i < model.apps.count {
@@ -195,7 +195,9 @@ struct AppWheelView: View {
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.white)
                 } else {
-                    Text(model.apps.isEmpty ? "请在设置的轮盘中添加项目" : "触摸圆环选择")
+                    Text(model.apps.isEmpty
+                         ? rf("Add items to the wheel in Settings", "请在设置的轮盘中添加项目")
+                         : rf("Touch the ring to select", "触摸圆环选择"))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white.opacity(0.82))
                 }
