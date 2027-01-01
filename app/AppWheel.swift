@@ -16,7 +16,7 @@ import SwiftUI
 
 final class AppWheelModel: ObservableObject {
     @Published var apps: [AppWheelItem] = []
-    @Published var icons: [Int: NSImage] = [:]
+    @Published var icons: [String: NSImage] = [:]
     /// Last selected touch sector, or nil until the first directional touch.
     @Published private(set) var highlighted: Int?
     /// Set when a committed pick turns out not to be installed: the centre flashes this name as
@@ -63,9 +63,13 @@ final class AppWheelModel: ObservableObject {
 
     func load(_ items: [AppWheelItem]) {
         apps = items
-        icons = Dictionary(uniqueKeysWithValues: items.enumerated().compactMap { index, item in
-            ActionVisual.resolve(item.action, nil).image.map { (index, $0) }
+        icons = Dictionary(uniqueKeysWithValues: items.compactMap { item in
+            ActionVisual.resolve(item.action, nil).image.map { (item.iconKey, $0) }
         })
+    }
+
+    func icon(for item: AppWheelItem) -> NSImage? {
+        icons[item.iconKey]
     }
 
     /// Offset from the normalized pad centre, y upwards (MultitouchSupport coordinates).
@@ -150,13 +154,13 @@ struct AppWheelView: View {
 
             // Icons, laid out on the ring. Drawn as views rather than into the Canvas so each one
             // can animate its own scale when highlighted.
-            ForEach(Array(model.apps.enumerated()), id: \.offset) { i, _ in
+            ForEach(Array(model.apps.enumerated()), id: \.offset) { i, item in
                 let step = 2 * Double.pi / Double(max(model.apps.count, 1))
                 let mid = Double.pi / 2 - Double(i) * step
                 let r = (model.innerRadius + model.outerRadius) / 2
                 let on = model.highlighted == i
                 Group {
-                    if let icon = model.icons[i] {
+                    if let icon = model.icon(for: item) {
                         Image(nsImage: icon).resizable().frame(width: 54, height: 54)
                     } else {
                         Image(systemName: "app.dashed").font(.system(size: 40))

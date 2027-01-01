@@ -34,6 +34,17 @@ final class LayoutSupportTests: XCTestCase {
         XCTAssertEqual(Action.mode(to: "music").displayLabel, "Mode: music")
     }
 
+    func testWheelIconKeyFollowsTheItemAcrossAReorder() {
+        let obsidian = AppWheelItem(name: "Obsidian", action: .launch(app: "Obsidian", url: nil))
+        let gb = AppWheelItem(name: "GB", action: .launch(app: "GB", url: nil))
+        var items = [obsidian, gb]
+        let before = items.map(\.iconKey)
+        items.swapAt(0, 1)
+        XCTAssertEqual(items.map(\.iconKey), [before[1], before[0]])
+        XCTAssertEqual(gb.iconKey, "app:GB")
+        XCTAssertNotEqual(obsidian.iconKey, gb.iconKey)
+    }
+
     func testShellAndAppleScriptLabels() {
         XCTAssertEqual(Action.shell(command: "open -a 'Mission Control'").displayLabel, "Mission Control")
         XCTAssertEqual(Action.shell(command: "open -a \"Mission Control\"").displayLabel, "Mission Control")
