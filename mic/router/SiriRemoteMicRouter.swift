@@ -315,7 +315,11 @@ private final class Router {
     func consume(_ line: String) throws {
         stats.inputLines += 1
         let ignoredBefore = parser.ignoredRows
+        let fragmentsBefore = parser.fragmentRows
         guard let frame = parser.parse(line) else {
+            if parser.fragmentRows != fragmentsBefore && parser.fragmentRows <= 4 {
+                MicLog.write("voice fragment \(parser.fragmentRows): \(parser.lastFragment)")
+            }
             if parser.ignoredRows != ignoredBefore && (parser.ignoredRows <= 8 || parser.ignoredRows % 50 == 0) {
                 MicLog.write("ignored voice-like row \(parser.ignoredRows): \(parser.lastIgnored)")
             }
@@ -350,18 +354,58 @@ private final class Router {
 
         guard let samples = decoder.decode(frame.opusPayload) else {
             stats.decodeErrors += 1
+            MicLog.write("decode failed handle=\(frame.connectionHandle) attr=0x\(String(frame.attributeHandle, radix: 16)) layout=\(parser.lastLayout) bytes=\(frame.opusPayload.count)")
             return
         }
         try publish(samples)
         stats.decodedFrames += 1
-        if stats.decodedFrames == 1 || stats.decodedFrames % 50 == 0 {
-            MicLog.write("frames received=\(stats.voiceFrames) decoded=\(stats.decodedFrames)")
+        noteSignal(samples, frame: frame)
+        if stats.decodedFrames <= 4 {
+            let prefix = frame.opusPayload.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ")
+            MicLog.write("decoded frame \(stats.decodedFrames) handle=\(frame.connectionHandle) attr=0x\(String(frame.attributeHandle, radix: 16)) layout=\(parser.lastLayout) seq=\(frame.sequence) payload=\(prefix)")
         }
+        logSignalIfDue()
 
         if options.replayRealtime {
             let duration = Double(samples.count) / 48000.0
             usleep(useconds_t(duration * 1_000_000.0))
         }
+    }
+
+    private var signalStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+    private var signalFrames = 0
+    private var signalSquares = 0.0
+    private var signalSamples = 0
+    private var signalPeak: Int16 = 0
+    private var signalHandles: [String: Int] = [:]
+
+    private func noteSignal(_ samples: [Int16], frame: RemoteVoiceFrame) {
+        signalFrames += 1
+        signalHandles[frame.connectionHandle, default: 0] += 1
+        for sample in samples {
+            let magnitude = sample == Int16.min ? Int16.max : abs(sample)
+            if magnitude > signalPeak { signalPeak = magnitude }
+            signalSquares += Double(sample) * Double(sample)
+            signalSamples += 1
+        }
+    }
+
+    private func logSignalIfDue(force: Bool = false) {
+        let now = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+        guard force || now - signalStarted >= 1_000_000_000 else { return }
+        let rms = signalSamples == 0 ? 0 : sqrt(signalSquares / Double(signalSamples))
+        func dbfs(_ value: Double) -> String {
+            guard value > 0 else { return "-inf" }
+            return String(format: "%.1f", 20 * log10(value / 32768.0))
+        }
+        let handles = signalHandles.keys.sorted().map { "\($0):\(signalHandles[$0] ?? 0)" }.joined(separator: ",")
+        MicLog.write("signal fps=\(signalFrames) rms_dbfs=\(dbfs(rms)) peak_dbfs=\(dbfs(Double(signalPeak))) handles=\(handles)")
+        signalStarted = now
+        signalFrames = 0
+        signalSquares = 0
+        signalSamples = 0
+        signalPeak = 0
+        signalHandles = [:]
     }
 
     private func publish(_ samples: [Int16]) throws {
@@ -486,6 +530,7 @@ enum SiriRemoteMicRouterMain {
             try router.finish()
             if options.liveRemote && gInterrupted != 0 { exit(128 + gInterrupted) }
             let stats = router.stats
+            router.logSignalIfDue(force: true)
             MicLog.write("finished lines=\(stats.inputLines) voice=\(stats.voiceFrames) decoded=\(stats.decodedFrames) bad=\(stats.decodeErrors)")
             let rms = stats.decodedSamples == 0
                 ? 0.0

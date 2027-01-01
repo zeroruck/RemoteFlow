@@ -70,6 +70,15 @@ enum VoiceFrameParserTest {
         let odd = label + "A2 24 04 00 11 22 33 44"
         guard unknown.parse(odd) == nil, unknown.ignoredRows == 1,
               unknown.lastIgnored.contains("bytes=8") else { fail("unknown payload must be recorded") }
+        // Gen-2 value starts with 0x10; Opus length sits immediately before TOC 0xB8.
+        var gen2 = VoiceFrameParser(remoteProduct: "Siri Remote")
+        let gen2Line = "Jul 23 15:45:23.502  Siri Remote  0x0056  RECV  "
+            + "56 20 11 00 0D 00 04 00 1B 23 00 10 20 00 00 07 00 03 B8 AA BB"
+        guard let gen2Frame = gen2.parse(gen2Line),
+              Array(gen2Frame.opusPayload) == [0xB8, 0xAA, 0xBB],
+              gen2Frame.attributeHandle == 0x0023,
+              gen2.lastLayout == "gen2"
+        else { fail("gen-2 length-prefixed Opus frame rejected") }
         print("parser test: PASS")
     }
 }
