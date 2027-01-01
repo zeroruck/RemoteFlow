@@ -69,6 +69,7 @@ SWIFT_FILES=(
     "../SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/KeyChordFormat.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/WheelSelection.swift"
+    "../SiriRemoteCore/Sources/SiriRemoteCore/TuneNumber.swift"
 )
 
 # Find SDK path
