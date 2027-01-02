@@ -61,6 +61,7 @@ private struct RouterOptions {
             case "--live-remote":
                 options.liveRemote = true
                 options.quiet = true
+                if options.wavPath == nil { options.wavPath = "/tmp/srm-last.wav" }
             case "--quiet":
                 options.quiet = true
             case "-h", "--help":
@@ -73,8 +74,19 @@ private struct RouterOptions {
         if options.inputPath != nil && options.pklgPath != nil {
             throw RouterError.usage("--input and --pklg are mutually exclusive")
         }
-        if options.liveRemote && arguments.contains(where: { $0 != "--live-remote" && $0 != "--quiet" }) {
-            throw RouterError.usage("--live-remote accepts stdin and writes only to the microphone ring")
+        if options.liveRemote {
+            var index = 0
+            while index < arguments.count {
+                let argument = arguments[index]
+                if argument == "--wav" {
+                    index += 2
+                    continue
+                }
+                if argument != "--live-remote" && argument != "--quiet" {
+                    throw RouterError.usage("--live-remote accepts stdin, --quiet, and --wav")
+                }
+                index += 1
+            }
         }
         return options
     }
@@ -409,7 +421,8 @@ private final class Router {
         }
         let handles = signalHandles.keys.sorted().map { "\($0):\(signalHandles[$0] ?? 0)" }.joined(separator: ",")
         let heardRMS = signalSamples == 0 ? 0 : sqrt(signalHeardSquares / Double(signalSamples))
-        MicLog.write("signal fps=\(signalFrames) rms_dbfs=\(dbfs(rms)) peak_dbfs=\(dbfs(Double(signalPeak))) post_gain_rms_dbfs=\(dbfs(heardRMS)) post_gain_peak_dbfs=\(dbfs(Double(signalHeardPeak))) handles=\(handles)")
+        MicLog.write("signal fps=\(signalFrames) rms_dbfs=\(dbfs(rms)) peak_dbfs=\(dbfs(Double(signalPeak))) post_gain_rms_dbfs=\(dbfs(heardRMS)) post_gain_peak_dbfs=\(dbfs(Double(signalHeardPeak))) ring_write=\(options.writeRing ? srm_ring_writer_write_index() : 0) layout=\(parser.lastLayout) handles=\(handles)")
+        flushLiveWav()
         signalStarted = now
         signalFrames = 0
         signalSquares = 0
@@ -431,7 +444,12 @@ private final class Router {
             if magnitude > stats.peak { stats.peak = magnitude }
             stats.sumSquares += Double(sample) * Double(sample)
         }
-        if options.wavPath != nil { wavSamples.append(contentsOf: samples) }
+        if options.wavPath != nil {
+            wavSamples.append(contentsOf: samples)
+            if wavSamples.count > 60 * 48000 {
+                wavSamples.removeFirst(wavSamples.count - 60 * 48000)
+            }
+        }
 
         if options.writeRing {
             let result = samples.withUnsafeBufferPointer {
@@ -489,9 +507,17 @@ private final class Router {
         if options.writeRing {
             srm_ring_writer_set_active(0)
         }
-        if let wavPath = options.wavPath {
-            let data = WavWriter.data(wavSamples, sampleRate: 48000)
+        flushLiveWav()
+    }
+
+    private func flushLiveWav() {
+        guard let wavPath = options.wavPath, !wavSamples.isEmpty else { return }
+        let data = WavWriter.data(wavSamples, sampleRate: 48000)
+        do {
             try data.write(to: URL(fileURLWithPath: wavPath), options: .atomic)
+            chmod(wavPath, 0o644)
+        } catch {
+            MicLog.write("wav dump failed: \(error)")
         }
     }
 }

@@ -79,6 +79,10 @@ enum VoiceFrameParserTest {
               gen2Frame.attributeHandle == 0x0023,
               gen2.lastLayout == "gen2"
         else { fail("gen-2 length-prefixed Opus frame rejected") }
+        // A gen-2 value starts with 0x10. It must stay gen-2 even if a later byte looks like a gen-3 TOC.
+        var gen2First = VoiceFrameParser(remoteProduct: "Siri Remote")
+        guard gen2First.parse(gen2Line)?.opusPayload.first == 0xB8, gen2First.lastLayout == "gen2"
+        else { fail("gen-2 layout lost to the gen-3 detector") }
 
         var unaddressed = VoiceFrameParser(remoteProduct: "TESTREMOTE01",
                                            remoteAddress: VoiceFrameParser.address("02-12-34-56-78-AB"))

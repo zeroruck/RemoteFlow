@@ -181,12 +181,20 @@ struct VoiceFrameParser {
         // Firmware assigns the GATT value handle. Bind only after a complete Opus notification.
         let attribute = UInt16(data[5]) | UInt16(data[6]) << 8
         guard attribute != 0, voiceAttribute == nil || voiceAttribute == attribute else { return nil }
+        // A 2nd-generation value starts with report byte 0x10. Check that before the
+        // 3rd-generation layout, whose length byte can otherwise accept the same packet.
+        let gen2Value = data.count > 7 && data[7] == 0x10
+        if gen2Value, let frame = gen2Frame(data, size: size, handle: handle, attribute: attribute) {
+            guard acceptLiveFrame(handle: handle, attribute: attribute, sequence: frame.sequence) else { return nil }
+            lastLayout = "gen2"
+            return frame
+        }
         if let frame = gen3Frame(data, size: size, handle: handle, attribute: attribute) {
             guard acceptLiveFrame(handle: handle, attribute: attribute, sequence: frame.sequence) else { return nil }
             lastLayout = "gen3"
             return frame
         }
-        if let frame = gen2Frame(data, size: size, handle: handle, attribute: attribute) {
+        if !gen2Value, let frame = gen2Frame(data, size: size, handle: handle, attribute: attribute) {
             guard acceptLiveFrame(handle: handle, attribute: attribute, sequence: frame.sequence) else { return nil }
             lastLayout = "gen2"
             return frame
