@@ -212,7 +212,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
         }
-        .frame(width: 490, height: 540)
+        .frame(width: 540, height: 560)
     }
 
     private func batterySymbol(_ pct: Int) -> String {
@@ -321,13 +321,11 @@ struct SettingsView: View {
     private var cursorSection: some View {
         Section {
             slider(icon: "cursorarrow.motionlines", title: tr("Speed"),
-                   value: $model.tune.cursorSpeed, range: 0.1...3.0,
-                   minIcon: "tortoise.fill", maxIcon: "hare.fill",
-                   display: { String(format: "%.2f×", $0) })
+                   value: $model.tune.cursorSpeed, slider: 0.1...3.0, typed: 0.05...6.0,
+                   unit: "×", minIcon: "tortoise.fill", maxIcon: "hare.fill")
             slider(icon: "hand.raised.fill", title: tr("Steadiness"),
-                   value: $model.tune.cursorDeadzone, range: 0.0...0.02,
-                   minIcon: "scribble.variable", maxIcon: "hand.raised.fill",
-                   display: { String(format: "%.0f", $0 * 1000) })
+                   value: $model.tune.cursorDeadzone, slider: 0.0...0.02, typed: 0.0...0.05,
+                   unit: "", minIcon: "scribble.variable", maxIcon: "hand.raised.fill")
             Toggle(isOn: $model.tune.findCursorEnabled) {
                 rowLabel(tr("Find cursor on shake"), "cursorarrow.rays")
             }
@@ -344,21 +342,17 @@ struct SettingsView: View {
     private var accelerationSection: some View {
         Section {
             slider(icon: "tortoise.fill", title: tr("Slow-move factor"),
-                   value: $model.tune.accelMin, range: 0.2...1.0,
-                   minIcon: "tortoise.fill", maxIcon: "cursorarrow.motionlines",
-                   display: { String(format: "%.2f×", $0) })
+                   value: $model.tune.accelMin, slider: 0.2...1.0, typed: 0.05...1.5,
+                   unit: "×", minIcon: "tortoise.fill", maxIcon: "cursorarrow.motionlines")
             slider(icon: "hare.fill", title: tr("Fast-move factor"),
-                   value: $model.tune.accelMax, range: 1.0...4.0,
-                   minIcon: "cursorarrow.motionlines", maxIcon: "hare.fill",
-                   display: { String(format: "%.2f×", $0) })
+                   value: $model.tune.accelMax, slider: 1.0...4.0, typed: 0.5...8.0,
+                   unit: "×", minIcon: "cursorarrow.motionlines", maxIcon: "hare.fill")
             slider(icon: "arrow.down.forward", title: tr("Slow threshold"),
-                   value: $model.tune.accelLowSpeed, range: 0.002...0.03,
-                   minIcon: "tortoise.fill", maxIcon: "hare.fill",
-                   display: { String(format: "%.0f", $0 * 1000) })
+                   value: $model.tune.accelLowSpeed, slider: 0.002...0.03, typed: 0.0005...0.06,
+                   unit: "", minIcon: "tortoise.fill", maxIcon: "hare.fill")
             slider(icon: "arrow.up.forward", title: tr("Fast threshold"),
-                   value: $model.tune.accelHighSpeed, range: 0.02...0.12,
-                   minIcon: "tortoise.fill", maxIcon: "hare.fill",
-                   display: { String(format: "%.0f", $0 * 1000) })
+                   value: $model.tune.accelHighSpeed, slider: 0.02...0.12, typed: 0.005...0.25,
+                   unit: "", minIcon: "tortoise.fill", maxIcon: "hare.fill")
         } header: {
             Text(tr("Pointer Acceleration"))
         } footer: {
@@ -369,13 +363,11 @@ struct SettingsView: View {
     private var clickSection: some View {
         Section {
             slider(icon: "hand.tap.fill", title: tr("Press sensitivity"),
-                   value: $model.tune.clickRiseThreshold, range: 0.04...0.25,
-                   minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                   display: { String(format: "%.2f", $0) })
+                   value: $model.tune.clickRiseThreshold, slider: 0.04...0.25, typed: 0.01...0.5,
+                   unit: "", minIcon: "hare.fill", maxIcon: "tortoise.fill")
             slider(icon: "arrow.up.and.down.and.arrow.left.and.right", title: tr("Move tolerance"),
-                   value: $model.tune.pressMoveMax, range: 0.01...0.06,
-                   minIcon: "smallcircle.filled.circle.fill", maxIcon: "circle",
-                   display: { String(format: "%.3f", $0) })
+                   value: $model.tune.pressMoveMax, slider: 0.01...0.06, typed: 0.001...0.15,
+                   unit: "", minIcon: "smallcircle.filled.circle.fill", maxIcon: "circle")
         } header: {
             Text(tr("Click"))
         } footer: {
@@ -386,17 +378,20 @@ struct SettingsView: View {
     private var buttonsSection: some View {
         Section {
             slider(icon: "clock", title: tr("Long-press time"),
-                   value: $model.tune.holdThreshold, range: 0.2...1.2,
-                   minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                   display: { String(format: "%.1fs", $0) })
+                   value: $model.tune.holdThreshold, slider: 0.1...1.2, typed: 0.05...3.0,
+                   step: 0.05, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
+            slider(icon: "clock", title: tr("Long-press stage 2"),
+                   value: $model.tune.holdThreshold2, slider: 0.2...2.5, typed: 0.1...6.0,
+                   step: 0.05, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
+            slider(icon: "clock", title: tr("Long-press stage 3"),
+                   value: $model.tune.holdThreshold3, slider: 0.3...4.0, typed: 0.1...8.0,
+                   step: 0.05, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
             slider(icon: "hand.tap.fill", title: tr("Double-tap speed"),
-                   value: $model.tune.doubleTapWindow, range: 0.15...0.6,
-                   minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                   display: { String(format: "%.2fs", $0) })
+                   value: $model.tune.doubleTapWindow, slider: 0.15...0.6, typed: 0.05...1.5,
+                   unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
             slider(icon: "rectangle.on.rectangle", title: tr("Spaces Mode timeout"),
-                   value: $model.tune.spacesModeWindow, range: 2.0...15.0,
-                   minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                   display: { String(format: "%.0fs", $0) })
+                   value: $model.tune.spacesModeWindow, slider: 2.0...15.0, typed: 0.5...60.0,
+                   decimals: 2, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
         } header: {
             Text(tr("Buttons"))
         } footer: {
@@ -411,21 +406,17 @@ struct SettingsView: View {
             }
             if model.tune.circularEnabled {
                 slider(icon: "circle.dashed", title: tr("Outer ring only"),
-                       value: $model.tune.circularMinRadius, range: 0.15...0.45,
-                       minIcon: "smallcircle.filled.circle.fill", maxIcon: "circle",
-                       display: { String(format: "%.0f%%", $0 * 100) })
+                       value: $model.tune.circularMinRadius, slider: 0.15...0.45, typed: 0.0...0.7,
+                       unit: "", minIcon: "smallcircle.filled.circle.fill", maxIcon: "circle")
                 slider(icon: "timer", title: tr("Start resistance"),
-                       value: $model.tune.circularStartThreshold, range: 0.1...1.5,
-                       minIcon: "hare.fill", maxIcon: "tortoise.fill",
-                       display: { String(format: "%.0f°", $0 * 180 / .pi) })
+                       value: $model.tune.circularStartThreshold, slider: 0.1...1.5, typed: 0.0...3.14,
+                       unit: "rad", minIcon: "hare.fill", maxIcon: "tortoise.fill")
                 slider(icon: "speedometer", title: tr("Scroll speed"),
-                       value: $model.tune.circularPixelsPerRadian, range: 40...400,
-                       minIcon: "tortoise.fill", maxIcon: "hare.fill",
-                       display: { String(format: "%.0f", $0) })
+                       value: $model.tune.circularPixelsPerRadian, slider: 40...400, typed: 5...1200,
+                       decimals: 1, unit: "px", minIcon: "tortoise.fill", maxIcon: "hare.fill")
                 slider(icon: "wind", title: tr("Smoothness"),
-                       value: $model.tune.circularScrollEase, range: 0.1...0.6,
-                       minIcon: "tortoise.fill", maxIcon: "hare.fill",
-                       display: { String(format: "%.2f", $0) })
+                       value: $model.tune.circularScrollEase, slider: 0.1...0.6, typed: 0.01...1.0,
+                       unit: "", minIcon: "tortoise.fill", maxIcon: "hare.fill")
 
                 // Show velocity gain as a curve, because four numbers do not tell you what the
                 // wheel will feel like, and the shape does.
@@ -440,17 +431,14 @@ struct SettingsView: View {
                 .padding(.vertical, 2)
 
                 slider(icon: "tortoise.fill", title: tr("Slow gain"),
-                       value: $model.tune.circularAccelMin, range: 0.1...1.5,
-                       minIcon: "minus", maxIcon: "plus",
-                       display: { String(format: "%.2f×", $0) })
+                       value: $model.tune.circularAccelMin, slider: 0.1...1.5, typed: 0.0...3.0,
+                       unit: "×", minIcon: "minus", maxIcon: "plus")
                 slider(icon: "hare.fill", title: tr("Fast gain"),
-                       value: $model.tune.circularAccelMax, range: 1.0...5.0,
-                       minIcon: "minus", maxIcon: "plus",
-                       display: { String(format: "%.2f×", $0) })
+                       value: $model.tune.circularAccelMax, slider: 1.0...5.0, typed: 0.5...10.0,
+                       unit: "×", minIcon: "minus", maxIcon: "plus")
                 slider(icon: "point.topleft.down.curvedto.point.bottomright.up", title: tr("Curve shape"),
-                       value: $model.tune.circularAccelCurve, range: 0.4...4.0,
-                       minIcon: "arrow.up.right", maxIcon: "arrow.turn.up.right",
-                       display: { String(format: "%.1f", $0) })
+                       value: $model.tune.circularAccelCurve, slider: 0.4...4.0, typed: 0.1...8.0,
+                       unit: "", minIcon: "arrow.up.right", maxIcon: "arrow.turn.up.right")
 
                 Toggle(isOn: $model.tune.circularInvert) {
                     rowLabel(tr("Reverse direction"), "arrow.left.arrow.right")
@@ -517,23 +505,119 @@ struct SettingsView: View {
     }
 
     private func slider(icon: String, title: String, value: Binding<Double>,
-                        range: ClosedRange<Double>, minIcon: String, maxIcon: String,
-                        display: @escaping (Double) -> String) -> some View {
+                        slider: ClosedRange<Double>, typed: ClosedRange<Double>,
+                        step: Double? = nil, decimals: Int = 3, unit: String,
+                        minIcon: String, maxIcon: String) -> some View {
+        TuneSliderRow(icon: icon, title: title, value: value,
+                      sliderRange: slider, typedRange: typed, step: step,
+                      decimals: decimals, unit: unit, minIcon: minIcon, maxIcon: maxIcon)
+    }
+}
+
+/// Slider plus an exact numeric field. The field commits on Return or when focus leaves.
+/// Opening the row never writes the stored value back, including a value the slider
+/// cannot show, such as a hold time of 0.15 or a typed value just past the slider end.
+private struct TuneSliderRow: View {
+    let icon: String
+    let title: String
+    @Binding var value: Double
+    let sliderRange: ClosedRange<Double>
+    let typedRange: ClosedRange<Double>
+    let step: Double?
+    let decimals: Int
+    let unit: String
+    let minIcon: String
+    let maxIcon: String
+
+    @State private var draft = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                rowLabel(title, icon)
+            HStack(spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: icon).foregroundStyle(.tint).frame(width: 18)
+                    Text(title).font(.system(size: 13))
+                }
                 Spacer()
-                Text(display(value.wrappedValue))
+                TextField("", text: $draft)
+                    .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72)
+                    .focused($fieldFocused)
+                    .onSubmit(commitDraft)
+                    .accessibilityLabel(title)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 18, alignment: .leading)
+                }
             }
             HStack(spacing: 9) {
                 Image(systemName: minIcon).font(.system(size: 11)).foregroundStyle(.tertiary)
-                Slider(value: value, in: range)
+                if let step {
+                    Slider(value: sliderBinding, in: sliderRange, step: step)
+                } else {
+                    Slider(value: sliderBinding, in: sliderRange)
+                }
                 Image(systemName: maxIcon).font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }
         .padding(.vertical, 3)
+        .onAppear { refreshDraft() }
+        .onChange(of: value) { _ in
+            if !fieldFocused { refreshDraft() }
+        }
+        .onChange(of: fieldFocused) { focused in
+            if !focused { commitDraft() }
+        }
+    }
+
+    /// The thumb follows the stored value, pinned to the slider ends. A stored value the
+    /// slider cannot represent is left alone until the user actually moves the thumb.
+    private var sliderBinding: Binding<Double> {
+        Binding(
+            get: { min(sliderRange.upperBound, max(sliderRange.lowerBound, value)) },
+            set: { proposed in
+                let thumb = min(sliderRange.upperBound, max(sliderRange.lowerBound, value))
+                if abs(proposed - value) < 0.000_000_1 { return }
+                if abs(value - thumb) > 0.000_000_1, abs(proposed - thumb) < 0.000_000_1 {
+                    return
+                }
+                if let step {
+                    let snapped = TuneNumber.snapped(value, step: step, range: sliderRange)
+                    if abs(value - snapped) > 0.000_000_1, abs(proposed - snapped) < 0.000_000_1 {
+                        return
+                    }
+                }
+                value = proposed
+                if !fieldFocused { refreshDraft() }
+            }
+        )
+    }
+
+    private func refreshDraft() {
+        draft = TuneNumber.format(value, decimals: decimals)
+    }
+
+    private func commitDraft() {
+        let shown = TuneNumber.format(value, decimals: decimals)
+        // Blurring an untouched field must not rewrite the stored value.
+        if draft == shown || draft == TuneNumber.format(value, decimals: max(decimals, 3)) {
+            refreshDraft()
+            return
+        }
+        guard let parsed = TuneNumber.parse(draft),
+              let accepted = TuneNumber.accept(parsed, typed: typedRange) else {
+            refreshDraft()
+            return
+        }
+        if abs(accepted - value) > 0.000_000_1 {
+            value = accepted
+        }
+        refreshDraft()
     }
 }

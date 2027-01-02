@@ -128,6 +128,15 @@ final class ConfigLoaderTests: XCTestCase {
         XCTAssertEqual(overridden.settings.holdThreshold, 0.4)
         XCTAssertEqual(overridden.settings.holdThreshold2, 0.9)
         XCTAssertEqual(overridden.settings.holdThreshold3, 1.4)
+
+        // 0.15 is below the old 0.2 s settings minimum and must survive load and rewrite.
+        let shortHold = try ConfigLoader.load("""
+        { "settings": { "defaultMode": "g", "holdThreshold": 0.15 },
+          "modes": { "g": {} } }
+        """)
+        XCTAssertEqual(shortHold.settings.holdThreshold, 0.15)
+        let rewritten = try ConfigLoader.load(try ConfigWriter.serialize(shortHold))
+        XCTAssertEqual(rewritten.settings.holdThreshold, 0.15)
     }
 
     func testInheritsCycleRejected() {

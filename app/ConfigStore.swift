@@ -218,6 +218,8 @@ private let labels = [
     "Move tolerance": "移动容差",
     "Click": "点按",
     "Long-press time": "长按时间",
+    "Long-press stage 2": "长按第二段",
+    "Long-press stage 3": "长按第三段",
     "Double-tap speed": "双击速度",
     "Spaces Mode timeout": "桌面切换超时",
     "Buttons": "按键",
