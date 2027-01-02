@@ -43,7 +43,7 @@ build_router() {
         -I"$OPUS_PREFIX/include" \
         "$OPUS_STATIC" \
         -framework AVFoundation -framework IOKit \
-        ../OpusVoiceDecoder.swift VoiceFrameParser.swift PklgTailReader.swift \
+        ../OpusVoiceDecoder.swift VoiceFrameParser.swift VoiceLevel.swift PklgTailReader.swift \
         MonitorPlayer.swift SiriRemoteMicRouter.swift \
         ../../SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift \
         "$writer" MonitorAudioRing.o \
@@ -56,7 +56,7 @@ if [[ "$ARCH" == "$HOST_ARCH" ]]; then
     swiftc \
         -sdk "$SDK_PATH" \
         -target "$TARGET" \
-        VoiceFrameParser.swift PklgTailReader.swift test_parser.swift \
+        VoiceFrameParser.swift VoiceLevel.swift PklgTailReader.swift test_parser.swift \
         -o test_parser
 
     # Jitter-buffer render logic: the one live-audio-only path we can validate offline.

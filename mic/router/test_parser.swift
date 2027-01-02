@@ -79,6 +79,56 @@ enum VoiceFrameParserTest {
               gen2Frame.attributeHandle == 0x0023,
               gen2.lastLayout == "gen2"
         else { fail("gen-2 length-prefixed Opus frame rejected") }
+
+        var unaddressed = VoiceFrameParser(remoteProduct: "TESTREMOTE01",
+                                           remoteAddress: VoiceFrameParser.address("02-12-34-56-78-AB"))
+        let bare = row.replacingOccurrences(of: "02:12:34:56:78:ab", with: "")
+        func numbered(_ n: String) -> String { bare.replacingOccurrences(of: "34 12 03", with: n + " 12 03") }
+        guard unaddressed.parse(numbered("34")) == nil, unaddressed.parse(numbered("35")) == nil,
+              unaddressed.parse(numbered("37")) == nil, unaddressed.parse(numbered("38")) == nil,
+              unaddressed.parse(numbered("39")) != nil, unaddressed.parse(numbered("3A")) != nil
+        else { fail("a row without an address needs three consecutive frames") }
+        var foreign = VoiceFrameParser(remoteProduct: "TESTREMOTE01",
+                                       remoteAddress: VoiceFrameParser.address("02-12-34-56-78-AB"))
+        _ = foreign.parse(row.replacingOccurrences(of: "78:ab", with: "78:00"))
+        for n in ["34", "35", "36", "37"] {
+            guard foreign.parse(numbered(n)) == nil else { fail("accepted another device's link") }
+        }
+
+        let opus = ["B8"] + Array(repeating: "11", count: 29)
+        let joined = label + (["A2", "24", "1B", "00", "26", "00", "04", "00", "1B", "35", "00", "CA", "5B",
+                               "34", "12", "1E"] + opus).joined(separator: " ")
+        var whole = VoiceFrameParser(remoteProduct: "TESTREMOTE01")
+        guard whole.parse(joined)?.opusPayload.count == 30 else { fail("joined notification rejected") }
+
+        var gen2Bare = VoiceFrameParser(remoteProduct: "Siri Remote",
+                                        remoteAddress: VoiceFrameParser.address("02-12-34-56-78-AB"))
+        let gen2Row = "Jul 23 15:45:23.502\t\tSiri Remote\t0x0056\tRECV\t"
+            + "56 20 11 00 0D 00 04 00 1B 23 00 10 20 00 00 07 00 03 B8 AA BB\t"
+        func gen2Numbered(_ seq: String) -> String {
+            gen2Row.replacingOccurrences(of: "10 20 00 00 07", with: "10 20 00 00 " + seq)
+        }
+        guard gen2Bare.parse(gen2Numbered("01")) == nil, gen2Bare.parse(gen2Numbered("02")) == nil,
+              gen2Bare.parse(gen2Numbered("03"))?.opusPayload.first == 0xB8
+        else { fail("an unaddressed gen-2 row needs three consecutive frames") }
+
+        func peak(_ input: Double, packets: Int = 150) -> Double {
+            var level = VoiceLevel()
+            var out: [Int16] = []
+            for packet in 0..<packets {
+                out = level.apply((0..<960).map {
+                    Int16(sin(Double(packet * 960 + $0) * 0.03) * input * 32767)
+                })
+            }
+            return out.map { abs(Double($0)) / 32767 }.max() ?? 0
+        }
+        // Real quiet speech peaked near 0.0035. Loud speech must stay clean, and silence stay silent.
+        guard peak(0.0035) > 0.12, (0.25...0.45).contains(peak(0.02)), (0.25...0.45).contains(peak(0.9)),
+              peak(0.0001) < 0.01, peak(0) == 0 else { fail("voice level out of range") }
+        var sudden = VoiceLevel()
+        _ = sudden.apply([Int16](repeating: 60, count: 960))
+        guard sudden.apply([Int16](repeating: 32000, count: 960)).allSatisfy({ abs(Int($0)) < 15000 })
+        else { fail("a sudden loud word distorted") }
         print("parser test: PASS")
     }
 }
