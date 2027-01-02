@@ -15,5 +15,6 @@ if (( EUID == 0 )); then
     echo "Run this as the logged-in user, without sudo." >&2
     exit 1
 fi
-echo "Hold the Siri button and speak. Microphone permission may be requested once."
+echo "Hold the Siri button and speak. Allow Microphone for Siri Remote Mic Capture Test if macOS asks."
+echo "A silent result here does not mean Dictation failed. Check /tmp/srm-last.wav after the capture ends."
 exec "$probe" "$seconds"

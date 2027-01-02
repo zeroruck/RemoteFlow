@@ -35,13 +35,15 @@ if [[ $1 == install ]]; then
     "$backup/new/srm_captured" --prepare
 fi
 
-# Always replace the HAL driver and restart Core Audio. Skipping the copy when the
-# signature matches left an older mapped driver in coreaudiod, and clients then read silence.
 replaceDriver=1
-if [[ $1 == install && -d "$driver" ]]; then
-    old=$(codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=//p' || true)
-    new=$(codesign -dvvv SiriRemoteMic.driver 2>&1 | sed -n 's/^CDHash=//p' || true)
-    echo "replacing driver old=${old:-none} new=${new:-none}"
+if [[ $1 == install && -d "$driver" ]] && codesign --verify --deep --strict "$driver"; then
+    old=$(codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=//p')
+    new=$(codesign -dvvv SiriRemoteMic.driver 2>&1 | sed -n 's/^CDHash=//p')
+    echo "driver cdhash installed=${old:-none} package=${new:-none}"
+    if [[ -n "$new" && $new == "$old" ]] && "$backup/new/srm_captured" --device; then
+        replaceDriver=0
+        echo "driver unchanged; leaving the installed copy in place"
+    fi
 fi
 wasRunning=0
 if launchctl print "system/$label" >/dev/null 2>&1; then
@@ -112,8 +114,16 @@ if [[ $1 == install ]]; then
         echo "$(date '+%Y-%m-%d %H:%M:%S') install complete"
         echo "driver=$(stat -f '%Sm %N' -t '%Y-%m-%d %H:%M:%S' "$driver/Contents/MacOS/SiriRemoteMic")"
         codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=/cdhash=/p'
-        echo "coreaudiod_restarted=1"
+        echo "driver_replaced=$replaceDriver"
+        if (( replaceDriver )); then echo "coreaudiod_restarted=1"; else echo "coreaudiod_restarted=0"; fi
     } >> /Library/Logs/SiriRemoteMic/install.log
+    installed=$(codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=//p')
+    packaged=$(codesign -dvvv SiriRemoteMic.driver 2>&1 | sed -n 's/^CDHash=//p')
+    if [[ -z "$installed" || "$installed" != "$packaged" ]]; then
+        echo "installed driver does not match the package" >&2
+        exit 1
+    fi
+    echo "installed driver matches the package"
     chmod 644 /Library/Logs/SiriRemoteMic/install.log
     : > /Library/Logs/SiriRemoteMic/driver.log
     chmod 666 /Library/Logs/SiriRemoteMic/driver.log

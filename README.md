@@ -35,7 +35,7 @@ The picture above is the upstream demo art. The [upstream film](https://github.c
 | 2nd generation, Lightning, A2540, `0x0314` | Tested on real hardware: buttons, touch, and the app wheel. |
 | 3rd generation, USB-C, A2854, `0x0315` | Supported. Upstream proved this remote. It has not been tested in this fork. |
 | 4th generation, USB-C, A3592, `0x0316` | Recognized, including the capability fallback. Untested on hardware. Needs macOS 27.2.1 or later. |
-| Microphone add-on | Experimental. On the 2nd-generation remote, frames decode, but Dictation producing text is not yet confirmed. |
+| Microphone add-on | Experimental. Gen 2 mic works with macOS Dictation. |
 
 ## What’s changed from upstream
 
@@ -107,7 +107,7 @@ More detail is in the [mic setup guide](mic/setup/README.md). That guide’s dow
 
 - Volume Up, Volume Down, and Mute are always sent to macOS as native volume keys. The default layout leaves them unbound, and macOS still changes the volume or mute state.
 - The preview builds are unsigned. Gatekeeper needs the quarantine step above, and an update needs the privacy permissions granted again.
-- The microphone path is experimental. On the 2nd-generation remote, audio frames decode, but Dictation text is not yet confirmed.
+- The microphone path is experimental. Gen 2 mic works with macOS Dictation. `measure-mic.sh` can still report silence if the capture-test app does not have Microphone permission.
 - 4th-generation hardware has not been tested in this fork.
 
 ## Build from source

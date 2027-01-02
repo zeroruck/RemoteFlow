@@ -512,10 +512,8 @@ static void SRM_StartLogTimer(void)
     dispatch_source_set_timer(gSRM_LogTimer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
                               NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(gSRM_LogTimer, ^{
-        pthread_mutex_lock(&gPlugIn_StateMutex);
-        if (gSRM_Remote.shm == NULL) { SRM_AttachRing(&gSRM_Remote); }
+        // Diagnostics only. Do not attach or reset the reader from this timer.
         SRM_LogReader();
-        pthread_mutex_unlock(&gPlugIn_StateMutex);
     });
     dispatch_resume(gSRM_LogTimer);
 }
@@ -716,17 +714,6 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
     vDSP_vsmul(samples, 1, &gain, samples, 1, count);
     vDSP_vclip(samples, 1, &lo, &hi, samples, 1, count);
     atomic_fetch_add_explicit(&gSRM_FramesRead, frames, memory_order_relaxed);
-    float peak = 0;
-    for (UInt32 i = 0; i < count; ++i) {
-        const float magnitude = fabsf(samples[i]);
-        if (magnitude > peak) { peak = magnitude; }
-    }
-    uint32_t bits = 0;
-    memcpy(&bits, &peak, sizeof bits);
-    uint32_t previous = atomic_load_explicit(&gSRM_OutputPeak, memory_order_relaxed);
-    float previousPeak = 0;
-    memcpy(&previousPeak, &previous, sizeof previousPeak);
-    if (peak > previousPeak) { atomic_store_explicit(&gSRM_OutputPeak, bits, memory_order_relaxed); }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -4940,7 +4927,6 @@ static OSStatus	BlackHole_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
 #endif
 
     // Attach the external audio source (our router). Safe to call repeatedly; no-op once mapped.
-    // The ring can appear after the first client starts, so a timer retries a missed attach.
     SRM_AttachRing(&gSRM_Remote);
     SRM_StartLogTimer();
 
