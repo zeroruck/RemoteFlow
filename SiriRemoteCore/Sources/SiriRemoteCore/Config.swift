@@ -40,6 +40,10 @@ public struct Config: Equatable {
         public var doubleTapWindow: Double
         // Spaces Mode: inactivity window (seconds) after which armed desktop-switching disarms.
         public var spacesModeWindow: Double
+        /// Seconds to keep a push-to-talk dictation shortcut open after the button is released,
+        /// so the last word is not cut off. Pressing the button again during this tail cancels
+        /// the pending stop. 0 sends the stop immediately.
+        public var pushToTalkTail: Double
         // Find-my-cursor: show a highlight when the cursor is shaken (rapid back-and-forth).
         public var findCursorEnabled: Bool
         /// Focus the app under the cursor, but ONLY when its window is fullscreen — a fullscreen
@@ -221,7 +225,7 @@ extension Config.Settings: Decodable {
         case clickRiseThreshold, pressMoveMax
         case accelMin, accelMax, accelLowSpeed, accelHighSpeed
         case doubleTapWindow
-        case spacesModeWindow
+        case spacesModeWindow, pushToTalkTail
         case findCursorEnabled
         case focusFollowsCursor
     }
@@ -246,6 +250,7 @@ extension Config.Settings: Decodable {
         accelHighSpeed = try c.decodeIfPresent(Double.self, forKey: .accelHighSpeed) ?? 0.06
         doubleTapWindow = try c.decodeIfPresent(Double.self, forKey: .doubleTapWindow) ?? 0.3
         spacesModeWindow = try c.decodeIfPresent(Double.self, forKey: .spacesModeWindow) ?? 5.0
+        pushToTalkTail = try c.decodeIfPresent(Double.self, forKey: .pushToTalkTail) ?? 0.8
         findCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .findCursorEnabled) ?? true
         focusFollowsCursor = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsCursor) ?? false
     }
@@ -318,6 +323,7 @@ extension Config.Settings: Encodable {
         try c.encode(accelHighSpeed, forKey: .accelHighSpeed)
         try c.encode(doubleTapWindow, forKey: .doubleTapWindow)
         try c.encode(spacesModeWindow, forKey: .spacesModeWindow)
+        try c.encode(pushToTalkTail, forKey: .pushToTalkTail)
         try c.encode(findCursorEnabled, forKey: .findCursorEnabled)
         try c.encode(focusFollowsCursor, forKey: .focusFollowsCursor)
     }

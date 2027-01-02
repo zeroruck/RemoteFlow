@@ -222,6 +222,7 @@ private let labels = [
     "Long-press stage 3": "长按第三段",
     "Double-tap speed": "双击速度",
     "Spaces Mode timeout": "桌面切换超时",
+    "Dictation release tail": "听写释放延迟",
     "Buttons": "按键",
     "Circular scroll": "环形滚动",
     "Circular Scroll": "环形滚动",

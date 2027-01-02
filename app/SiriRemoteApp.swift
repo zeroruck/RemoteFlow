@@ -483,6 +483,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteInputHandler?.holdCancelGrace = t.holdCancelGrace
         remoteInputHandler?.doubleTapWindow = t.doubleTapWindow
         remoteInputHandler?.spacesModeWindow = t.spacesModeWindow
+        remoteInputHandler?.pushToTalkTail = t.pushToTalkTail
         findCursorEnabled = t.findCursorEnabled
         focusFollower?.enabled = t.focusFollowsCursor
     }
@@ -516,6 +517,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             s.holdCancelGrace = t.holdCancelGrace
             s.doubleTapWindow = t.doubleTapWindow
             s.spacesModeWindow = t.spacesModeWindow
+            s.pushToTalkTail = t.pushToTalkTail
             s.findCursorEnabled = t.findCursorEnabled
             s.focusFollowsCursor = t.focusFollowsCursor
             s.circularScroll = t.circularConfig

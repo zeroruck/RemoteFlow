@@ -17,6 +17,46 @@ import QuartzCore
 /// rewrites several different Siri Remote GATT reports to the same HID report id (0xFF).
 /// Tells the optional microphone service when the Siri button is down.
 /// Capture ignores this unless `/Library/Application Support/SiriRemoteMic/hold-to-talk` exists.
+extension RemoteInputHandler {
+    fileprivate func setMicHold(_ down: Bool) {
+        micHoldRelease?.cancel()
+        micHoldRelease = nil
+        if down {
+            RemoteMicHold.set(true)
+            return
+        }
+        let tail = max(0, pushToTalkTail)
+        guard tail > 0 else {
+            RemoteMicHold.set(false)
+            return
+        }
+        let work = DispatchWorkItem { RemoteMicHold.set(false) }
+        micHoldRelease = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + tail, execute: work)
+    }
+
+    fileprivate func schedulePushToTalkStop(_ buttonName: String, tapKey: String, keys: String) {
+        pushToTalkTailWork.removeValue(forKey: buttonName)?.cancel()
+        let tail = max(0, pushToTalkTail)
+        guard tail > 0 else {
+            Keys.synthesize(keys)
+            print("🔘 \(tapKey) → pushToTalk '\(keys)' (release edge)")
+            return
+        }
+        pushToTalkTailKeys[buttonName] = keys
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard let pending = self.pushToTalkTailKeys.removeValue(forKey: buttonName) else { return }
+            self.pushToTalkTailWork.removeValue(forKey: buttonName)
+            Keys.synthesize(pending)
+            print("🔘 \(tapKey) → pushToTalk '\(pending)' (release tail \(tail)s)")
+        }
+        pushToTalkTailWork[buttonName] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + tail, execute: work)
+        print("🔘 \(tapKey) → pushToTalk tail \(tail)s")
+    }
+}
+
 enum RemoteMicHold {
     private static let name = "io.github.josssphzhou.RemoteFlow.Mic.hold"
     private static let token: Int32? = {
@@ -206,6 +246,12 @@ class RemoteInputHandler {
     /// binding (e.g. Enter). buttonName → when the last such quick tap ended. Hold and double-tap
     /// never collide — the 0.2 s delay cleanly separates "held" (push-to-talk) from "two quick taps".
     private var pushToTalkTapTime: [String: CFTimeInterval] = [:]
+    /// Seconds to keep the dictation toggle open after the button is released.
+    var pushToTalkTail: TimeInterval = 0.8
+    /// Closing edges waiting out `pushToTalkTail`: buttonName → the combo and the scheduled stop.
+    private var pushToTalkTailKeys: [String: String] = [:]
+    private var pushToTalkTailWork: [String: DispatchWorkItem] = [:]
+    private var micHoldRelease: DispatchWorkItem?
 
     /// Spaces Mode: long-pressing ring.up opens Mission Control AND arms this mode. While armed,
     /// ring.left/right switch desktops (animated, via System Events) and each switch restarts a
@@ -630,7 +676,7 @@ class RemoteInputHandler {
             return
         }
         buttonState[buttonName] = isPressed
-        if buttonName == "siri" { RemoteMicHold.set(isPressed) }
+        if buttonName == "siri" { setMicHold(isPressed) }
         if capturedButtons.contains(buttonName) {
             if !isPressed { capturedButtons.remove(buttonName) }
             return
@@ -878,10 +924,16 @@ class RemoteInputHandler {
             }
             return
         }
-        // Release AFTER the opener fired → fire the closing hotkey (dictation off).
+        // Release AFTER the opener fired → wait out the tail, then fire the closing hotkey.
+        // A new press during that tail cancels the stop so the same dictation session continues.
         if !pressed, let keys = pushToTalkOpen.removeValue(forKey: buttonName) {
-            Keys.synthesize(keys)
-            print("🔘 \(tapKey) → pushToTalk '\(keys)' (release edge)")
+            schedulePushToTalkStop(buttonName, tapKey: tapKey, keys: keys)
+            return
+        }
+        if pressed, let keys = pushToTalkTailKeys.removeValue(forKey: buttonName) {
+            pushToTalkTailWork.removeValue(forKey: buttonName)?.cancel()
+            pushToTalkOpen[buttonName] = keys
+            print("🔘 \(tapKey) → pushToTalk '\(keys)' (tail cancelled)")
             return
         }
         // Press → SCHEDULE the opener for `pushToTalkActivationDelay` later. Only if the button is
@@ -1651,6 +1703,8 @@ class RemoteInputHandler {
             endPressScopedWork(name)
         }
         releaseWorkflowInputs(suppressNextRelease: false)
+        micHoldRelease?.cancel()
+        micHoldRelease = nil
         RemoteMicHold.set(false)
         capturedButtons.removeAll()
         buttonState.removeAll()
@@ -1752,7 +1806,9 @@ class RemoteInputHandler {
         // A not-yet-fired opener (button torn down during the activation delay): cancel it — nothing
         // was sent, so there is nothing to close.
         pushToTalkPending.removeValue(forKey: buttonName)?.cancel()
-        if let keys = pushToTalkOpen.removeValue(forKey: buttonName) {
+        pushToTalkTailWork.removeValue(forKey: buttonName)?.cancel()
+        if let keys = pushToTalkOpen.removeValue(forKey: buttonName)
+            ?? pushToTalkTailKeys.removeValue(forKey: buttonName) {
             Keys.synthesize(keys)
         }
 

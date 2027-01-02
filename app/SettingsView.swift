@@ -392,6 +392,9 @@ struct SettingsView: View {
             slider(icon: "rectangle.on.rectangle", title: tr("Spaces Mode timeout"),
                    value: $model.tune.spacesModeWindow, slider: 2.0...15.0, typed: 0.5...60.0,
                    decimals: 2, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
+            slider(icon: "waveform", title: tr("Dictation release tail"),
+                   value: $model.tune.pushToTalkTail, slider: 0.0...2.0, typed: 0.0...2.0,
+                   decimals: 2, unit: "s", minIcon: "hare.fill", maxIcon: "tortoise.fill")
         } header: {
             Text(tr("Buttons"))
         } footer: {

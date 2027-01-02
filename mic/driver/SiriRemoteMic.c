@@ -679,7 +679,10 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
 
     const uint64_t written = SRM_RingObserve(r, now);
     const Boolean fresh = SRM_RingFresh(r, now);
-    const Boolean play = fresh && (gSRM_Playing || r->primed || written - r->consumedTo >= r->gate);
+    // After the remote stops, the writer stops advancing. Play whatever is still unread
+    // before treating the ring as stale, so the last decoded frames reach the client.
+    const Boolean buffered = written > r->consumedTo;
+    const Boolean play = (fresh || buffered) && (gSRM_Playing || r->primed || written - r->consumedTo >= r->gate);
     if (play != gSRM_Playing && now - gSRM_FadeStartTime >= kSRM_SourceFadeFrames)
     {
         gSRM_Playing = play;
@@ -688,8 +691,8 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
     const int64_t fadeAt = now - gSRM_FadeStartTime;
     if (!gSRM_Playing && fadeAt >= kSRM_SourceFadeFrames)
     {
-        // Once stale, discard queued speech rather than replaying it on the next press.
-        if (!fresh) { SRM_ResetReaderSession(r); }
+        // Once stale and fully drained, discard the session rather than replaying it later.
+        if (!fresh && !buffered) { SRM_ResetReaderSession(r); }
         vDSP_vclr(samples, 1, count);
         return;
     }
