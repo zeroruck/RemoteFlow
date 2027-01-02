@@ -2,6 +2,7 @@
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <notify.h>
 #include <os/log.h>
@@ -13,8 +14,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <util.h>
 #include "../driver/SiriRemoteMicIPC.h"
 
 #define SUPPORT "/Library/Application Support/SiriRemoteMic"
@@ -24,9 +27,15 @@
 #define NOTIFICATION "au.holodata.SiriRemoteMic.consumers"
 #define LOG_DIR "/Library/Logs/SiriRemoteMic"
 #define LOG_PATH LOG_DIR "/captured.log"
+// Optional. Present only when hold-to-talk capture is enabled. Off by default so
+// Dictation, corespeechd, and measure-mic can open the device without a Siri hold.
+#define HOLD "io.github.josssphzhou.RemoteFlow.Mic.hold"
+#define HOLD_MARKER SUPPORT "/hold-to-talk"
+#define HOLD_LIMIT 60
 
 static pid_t logger = -1, router = -1;
-static int token;
+static int token, holdToken;
+static time_t holdStarted;
 static int log_fd = -1;
 static dispatch_source_t watchdog;
 static dispatch_source_t poller;
@@ -110,6 +119,37 @@ static bool in_use(void)
     return active;
 }
 
+static bool hold_to_talk_enabled(void)
+{
+    return access(HOLD_MARKER, F_OK) == 0;
+}
+
+// When the marker exists, listen only during a physical Siri hold, and never for long.
+static bool held(void)
+{
+    uint64_t down = 0;
+    return notify_get_state(holdToken, &down) == NOTIFY_STATUS_OK && down == 1 &&
+        holdStarted && time(NULL) - holdStarted < HOLD_LIMIT;
+}
+
+static bool wanted(void)
+{
+    if (!in_use()) return false;
+    if (!hold_to_talk_enabled()) return true;
+    return held();
+}
+
+// Turning tracing off while PacketLogger is attached has crashed Bluetooth. Wait for it to leave.
+static void wait_for_exit(pid_t *child)
+{
+    for (int i = 0; *child > 0 && i < 100; ++i) {
+        const pid_t done = waitpid(*child, NULL, WNOHANG);
+        if (done == *child || (done < 0 && errno == ECHILD)) { *child = -1; return; }
+        if (i == 40) kill(*child, SIGKILL);
+        usleep(10000);
+    }
+}
+
 static pid_t spawn_stream(const char *path, char *const argv[], int in, int out)
 {
     posix_spawn_file_actions_t actions;
@@ -139,15 +179,24 @@ static void stop_stream(void)
     if (logger <= 0 && router <= 0) { end_diagnostics(); return; }
     stopping = true;
     capture_log("stopping stream logger=%d router=%d", logger, router);
-    if (logger > 0) kill(logger, SIGKILL);
+    if (logger > 0) kill(logger, SIGTERM);
     if (router > 0) kill(router, SIGTERM);
+    wait_for_exit(&router);
+    wait_for_exit(&logger);
+    if (logger > 0) {
+        capture_log("PacketLogger is still attached; leaving Bluetooth tracing on");
+        return;
+    }
     if (!end_diagnostics()) capture_log("could not restore Bluetooth diagnostics");
 }
 
 static void start_stream(void)
 {
     int fds[2];
-    if (router > 0 || logger > 0 || pipe(fds)) return;
+    struct termios raw;
+    cfmakeraw(memset(&raw, 0, sizeof raw));
+    // PacketLogger only flushes each line to a terminal. A pipe delays speech.
+    if (router > 0 || logger > 0 || openpty(&fds[0], &fds[1], NULL, &raw, NULL)) return;
     if (access(ROUTER, X_OK) || access(LOGGER, X_OK)) {
         capture_log("refusing to start: router or PacketLogger is not executable");
         close(fds[0]); close(fds[1]);
@@ -163,7 +212,7 @@ static void start_stream(void)
     char *const writer[] = { LOGGER, "convert", "-s", "-f", "anhdtr", NULL };
     router = spawn_stream(ROUTER, reader, fds[0], -1);
     capture_log("router start pid=%d", router);
-    if (router > 0) logger = spawn_stream(LOGGER, writer, -1, fds[1]);
+    if (router > 0) logger = spawn_stream(LOGGER, writer, fds[1], fds[1]);
     capture_log("PacketLogger start pid=%d path=%s", logger, LOGGER);
     close(fds[0]);
     close(fds[1]);
@@ -175,14 +224,13 @@ static void start_stream(void)
 
 static void reconcile(void)
 {
-    if (in_use()) {
+    if (wanted()) {
         if (logger < 0 && router < 0 && retries < 4) { ++retries; start_stream(); }
         else if (logger < 0 && router < 0) capture_log("client is active but stream retries are exhausted");
         return;
     }
     stop_stream();
-    uint64_t count = 0;
-    if ((notify_get_state(token, &count) || !count) && access(TRACE_MARKER, F_OK)) {
+    if (!wanted() && access(TRACE_MARKER, F_OK)) {
         dispatch_source_set_timer(watchdog, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
         retries = 0;
     }
@@ -216,7 +264,7 @@ int main(int argc, char **argv)
                     argc, access(LOGGER, X_OK) == 0, access(ROUTER, X_OK) == 0);
         return 1;
     }
-    capture_log("captured started");
+    capture_log("captured started hold_to_talk=%d", hold_to_talk_enabled());
     dispatch_queue_t queue = dispatch_get_main_queue();
     watchdog = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
     dispatch_source_set_event_handler(watchdog, ^{ reconcile(); });
@@ -253,6 +301,14 @@ int main(int argc, char **argv)
         demand_changed();
     }) != NOTIFY_STATUS_OK) {
         capture_log("notify_register_dispatch failed");
+        return 1;
+    }
+    if (notify_register_dispatch(HOLD, &holdToken, queue, ^(int t) {
+        uint64_t down = 0;
+        holdStarted = notify_get_state(t, &down) == NOTIFY_STATUS_OK && down == 1 ? time(NULL) : 0;
+        demand_changed();
+    }) != NOTIFY_STATUS_OK) {
+        capture_log("hold notification registration failed");
         return 1;
     }
     // Poll Core Audio as well as the notification. A system client such as

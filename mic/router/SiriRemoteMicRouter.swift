@@ -230,6 +230,7 @@ private final class Router {
     private let decoder: OpusVoiceDecoder
     private let monitor: MonitorPlayer?
     private var parser: VoiceFrameParser
+    private var level = VoiceLevel()
     private var previousSequence: UInt16?
     private var prebufferedSamples = 0
     private var producerPublished = false
@@ -341,13 +342,14 @@ private final class Router {
                 for _ in 1..<distance {
                     let concealed = decoder.conceal()
                     guard !concealed.isEmpty else { break }
-                    try publish(concealed)
+                    try publish(concealed, applyGain: true)
                     stats.concealedFrames += 1
                 }
             } else if distance > 10 {
                 // A new Siri hold normally restarts the sequence at zero. Do not synthesize a
                 // huge gap; the next real packet establishes the new stream.
                 stats.discontinuities += 1
+                level = VoiceLevel()
             }
         }
         previousSequence = frame.sequence
@@ -357,9 +359,9 @@ private final class Router {
             MicLog.write("decode failed handle=\(frame.connectionHandle) attr=0x\(String(frame.attributeHandle, radix: 16)) layout=\(parser.lastLayout) bytes=\(frame.opusPayload.count)")
             return
         }
-        try publish(samples)
+        let heard = try publish(samples, applyGain: true)
         stats.decodedFrames += 1
-        noteSignal(samples, frame: frame)
+        noteSignal(samples, heard: heard, frame: frame)
         if stats.decodedFrames <= 4 {
             let prefix = frame.opusPayload.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ")
             MicLog.write("decoded frame \(stats.decodedFrames) handle=\(frame.connectionHandle) attr=0x\(String(frame.attributeHandle, radix: 16)) layout=\(parser.lastLayout) seq=\(frame.sequence) payload=\(prefix)")
@@ -377,9 +379,11 @@ private final class Router {
     private var signalSquares = 0.0
     private var signalSamples = 0
     private var signalPeak: Int16 = 0
+    private var signalHeardSquares = 0.0
+    private var signalHeardPeak: Int16 = 0
     private var signalHandles: [String: Int] = [:]
 
-    private func noteSignal(_ samples: [Int16], frame: RemoteVoiceFrame) {
+    private func noteSignal(_ samples: [Int16], heard: [Int16], frame: RemoteVoiceFrame) {
         signalFrames += 1
         signalHandles[frame.connectionHandle, default: 0] += 1
         for sample in samples {
@@ -387,6 +391,11 @@ private final class Router {
             if magnitude > signalPeak { signalPeak = magnitude }
             signalSquares += Double(sample) * Double(sample)
             signalSamples += 1
+        }
+        for sample in heard {
+            let magnitude = sample == Int16.min ? Int16.max : abs(sample)
+            if magnitude > signalHeardPeak { signalHeardPeak = magnitude }
+            signalHeardSquares += Double(sample) * Double(sample)
         }
     }
 
@@ -399,16 +408,22 @@ private final class Router {
             return String(format: "%.1f", 20 * log10(value / 32768.0))
         }
         let handles = signalHandles.keys.sorted().map { "\($0):\(signalHandles[$0] ?? 0)" }.joined(separator: ",")
-        MicLog.write("signal fps=\(signalFrames) rms_dbfs=\(dbfs(rms)) peak_dbfs=\(dbfs(Double(signalPeak))) handles=\(handles)")
+        let heardRMS = signalSamples == 0 ? 0 : sqrt(signalHeardSquares / Double(signalSamples))
+        MicLog.write("signal fps=\(signalFrames) rms_dbfs=\(dbfs(rms)) peak_dbfs=\(dbfs(Double(signalPeak))) post_gain_rms_dbfs=\(dbfs(heardRMS)) post_gain_peak_dbfs=\(dbfs(Double(signalHeardPeak))) handles=\(handles)")
         signalStarted = now
         signalFrames = 0
         signalSquares = 0
         signalSamples = 0
         signalPeak = 0
+        signalHeardSquares = 0
+        signalHeardPeak = 0
         signalHandles = [:]
     }
 
-    private func publish(_ samples: [Int16]) throws {
+    @discardableResult
+    private func publish(_ decoded: [Int16], applyGain: Bool = false) throws -> [Int16] {
+        // Live capture is what Dictation hears. Replay and fixtures stay at the decoded level.
+        let samples = applyGain && options.liveRemote ? level.apply(decoded) : decoded
         monitor?.enqueue(samples)
         stats.decodedSamples += samples.count
         for sample in samples {
@@ -431,6 +446,7 @@ private final class Router {
                 producerPublished = true
             }
         }
+        return samples
     }
 
     /// Legacy binary replay starts at a record boundary and follows the file unless --exit-on-eof is set.

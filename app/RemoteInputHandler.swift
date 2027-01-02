@@ -15,6 +15,22 @@ import QuartzCore
 /// Per-interface metadata retained for the lifetime of an IOHID raw-report callback.
 /// A distinct context is required because the callback's `sender` is an opaque pointer and macOS
 /// rewrites several different Siri Remote GATT reports to the same HID report id (0xFF).
+/// Tells the optional microphone service when the Siri button is down.
+/// Capture ignores this unless `/Library/Application Support/SiriRemoteMic/hold-to-talk` exists.
+enum RemoteMicHold {
+    private static let name = "io.github.josssphzhou.RemoteFlow.Mic.hold"
+    private static let token: Int32? = {
+        var token: Int32 = 0
+        return notify_register_check(name, &token) == NOTIFY_STATUS_OK ? token : nil
+    }()
+
+    static func set(_ down: Bool) {
+        guard let token else { return }
+        notify_set_state(token, down ? 1 : 0)
+        notify_post(name)
+    }
+}
+
 private final class MicReportCaptureContext {
     let label: String
 
@@ -341,10 +357,13 @@ class RemoteInputHandler {
             device, kIOHIDPrimaryUsageKey as CFString
         ) as? Int ?? -1
 
-        // Normal operation seizes every remote interface to prevent duplicate system handling. The
-        // direct-PTT diagnostic is narrower: seize only the audio interface whose raw reports we
+        // Normal operation seizes the remote interfaces to prevent duplicate system handling.
+        // MultitouchSupport needs the digitizer (0x0D) for pointer and ring input, so share it.
+        // The direct-PTT diagnostic is narrower: seize only the audio interface whose raw reports we
         // need, and leave the management/button siblings non-exclusive while report 0x99 is tested.
-        let shouldSeize = !directPushToTalk || (usagePage == 0x0C && usage == 0x04)
+        let shouldSeize = directPushToTalk
+            ? (usagePage == 0x0C && usage == 0x04)
+            : usagePage != 0x0D
         let openOptions = IOOptionBits(
             shouldSeize ? kIOHIDOptionsTypeSeizeDevice : kIOHIDOptionsTypeNone
         )
@@ -611,6 +630,7 @@ class RemoteInputHandler {
             return
         }
         buttonState[buttonName] = isPressed
+        if buttonName == "siri" { RemoteMicHold.set(isPressed) }
         if capturedButtons.contains(buttonName) {
             if !isPressed { capturedButtons.remove(buttonName) }
             return
@@ -1631,6 +1651,7 @@ class RemoteInputHandler {
             endPressScopedWork(name)
         }
         releaseWorkflowInputs(suppressNextRelease: false)
+        RemoteMicHold.set(false)
         capturedButtons.removeAll()
         buttonState.removeAll()
         wheelConsumedButtons.removeAll()

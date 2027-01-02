@@ -19,6 +19,11 @@ struct VoiceFrameParser {
     private(set) var candidates = 0
 
     private let remoteAddress: UInt64?
+    // Newer macOS can omit the address. Without one, require three consecutive voice frames on
+    // one link before trusting it. The caller allows only a single connected remote.
+    private var unaddressed = false
+    private var probation: (handle: Int, attribute: UInt16, sequence: UInt16, count: Int)?
+    private var foreignLinks = Set<Substring>()
     private(set) var matchedRows = 0
     private(set) var ignoredRows = 0
     private(set) var lastIgnored = ""
@@ -65,8 +70,17 @@ struct VoiceFrameParser {
             while let last = columns.last, last.isEmpty || last == "\r" { columns.removeLast() }
             if columns.count == 6 {
                 if allowedNames != nil {
-                    guard let remoteAddress, Self.address(columns[1]) == remoteAddress else { return nil }
-                    matchedRows += 1
+                    let address = Self.address(columns[1])
+                    unaddressed = columns[1].allSatisfy(\.isWhitespace) || address == 0
+                    if unaddressed {
+                        guard !foreignLinks.contains(columns[3]) else { return nil }
+                    } else {
+                        guard let remoteAddress, address == remoteAddress else {
+                            foreignLinks.insert(columns[3])
+                            return nil
+                        }
+                        matchedRows += 1
+                    }
                 }
                 guard columns[4] == "RECV" else { return nil }
                 let payload = columns[5].split(whereSeparator: { $0.isWhitespace })
@@ -132,7 +146,10 @@ struct VoiceFrameParser {
         let handle = header & 0x0FFF
         guard expectedHandle == nil || expectedHandle == handle else { return nil }
         let previous = pending.removeValue(forKey: handle)
-        guard bytes.count == 4 + Int(bytes[2]) + (Int(bytes[3]) << 8) else { return nil }
+        // PacketLogger can join a whole notification but keep the first fragment's length.
+        let joined = header >> 12 != 1 && bytes[2] == 27 && bytes[3] == 0 && bytes.count > 31
+            && bytes.count == 8 + Int(bytes[4]) + (Int(bytes[5]) << 8)
+        guard joined || bytes.count == 4 + Int(bytes[2]) + (Int(bytes[3]) << 8) else { return nil }
         let fragment = bytes.dropFirst(4)
         var size: Int
         var data: [UInt8]
@@ -165,16 +182,29 @@ struct VoiceFrameParser {
         let attribute = UInt16(data[5]) | UInt16(data[6]) << 8
         guard attribute != 0, voiceAttribute == nil || voiceAttribute == attribute else { return nil }
         if let frame = gen3Frame(data, size: size, handle: handle, attribute: attribute) {
+            guard acceptLiveFrame(handle: handle, attribute: attribute, sequence: frame.sequence) else { return nil }
             lastLayout = "gen3"
-            if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
             return frame
         }
         if let frame = gen2Frame(data, size: size, handle: handle, attribute: attribute) {
+            guard acceptLiveFrame(handle: handle, attribute: attribute, sequence: frame.sequence) else { return nil }
             lastLayout = "gen2"
-            if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
             return frame
         }
         return nil
+    }
+
+    /// Bind the live handle only after a real voice frame. An unaddressed row must repeat first.
+    private mutating func acceptLiveFrame(handle: Int, attribute: UInt16, sequence: UInt16) -> Bool {
+        if allowedNames != nil && unaddressed && liveHandle == nil {
+            var count = 1
+            if let last = probation, last.handle == handle, last.attribute == attribute,
+               sequence == last.sequence &+ 1 { count += last.count }
+            probation = (handle, attribute, sequence, count)
+            guard count >= 3 else { return false }
+        }
+        if allowedNames != nil { liveHandle = handle; voiceAttribute = attribute }
+        return true
     }
 
     /// Gen-3 ATT value: marker, sequence, Opus length, then TOC 0xB8.
