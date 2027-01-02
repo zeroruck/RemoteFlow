@@ -19,7 +19,7 @@ if [[ -n "${1:-}" ]]; then
 else
     src="$stage/src"
     mkdir -p "$src/SiriRemoteCore/Sources/SiriRemoteCore"
-    find mic -type f \( -name '*.swift' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.plist' \) \
+    find mic -type f \( -name '*.swift' -o -name '*.c' -o -name '*.m' -o -name '*.h' -o -name '*.sh' -o -name '*.plist' \) \
         -print0 | tar -cf - --null -T - | tar -xf - -C "$src"
     cp SiriRemoteCore/Sources/SiriRemoteCore/SiriRemoteIdentity.swift \
         "$src/SiriRemoteCore/Sources/SiriRemoteCore/"

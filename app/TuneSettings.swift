@@ -23,6 +23,7 @@ struct TuneSettings: Codable, Equatable {
     var holdCancelGrace: Double
     var doubleTapWindow: Double
     var spacesModeWindow: Double
+    var pushToTalkTail: Double
     var findCursorEnabled: Bool
     var focusFollowsCursor: Bool
     var circularEnabled: Bool
@@ -42,7 +43,7 @@ struct TuneSettings: Codable, Equatable {
         cursorSpeed: 0.6, cursorDeadzone: 0.006, accelMin: 0.4, accelMax: 2.6,
         accelLowSpeed: 0.008, accelHighSpeed: 0.06, clickRiseThreshold: 0.1, pressMoveMax: 0.025,
         holdThreshold: 0.5, holdThreshold2: 1.0, holdThreshold3: 1.6, holdCancelGrace: 1.0,
-        doubleTapWindow: 0.3, spacesModeWindow: 5.0, findCursorEnabled: true,
+        doubleTapWindow: 0.3, spacesModeWindow: 5.0, pushToTalkTail: 0.8, findCursorEnabled: true,
         focusFollowsCursor: false,
         circularEnabled: true,
         circularMinRadius: 0.35, circularStartThreshold: 0.35, circularPixelsPerRadian: 75,
@@ -67,6 +68,7 @@ struct TuneSettings: Codable, Equatable {
         holdCancelGrace = s.holdCancelGrace
         doubleTapWindow = s.doubleTapWindow
         spacesModeWindow = s.spacesModeWindow
+        pushToTalkTail = s.pushToTalkTail
         findCursorEnabled = s.findCursorEnabled
         focusFollowsCursor = s.focusFollowsCursor
         circularEnabled = s.circularScroll.enabled
@@ -87,7 +89,7 @@ struct TuneSettings: Codable, Equatable {
          pressMoveMax: Double, holdThreshold: Double, holdThreshold2: Double, holdThreshold3: Double,
          holdCancelGrace: Double,
          doubleTapWindow: Double,
-         spacesModeWindow: Double, findCursorEnabled: Bool, focusFollowsCursor: Bool,
+         spacesModeWindow: Double, pushToTalkTail: Double, findCursorEnabled: Bool, focusFollowsCursor: Bool,
          circularEnabled: Bool,
          circularMinRadius: Double, circularStartThreshold: Double, circularPixelsPerRadian: Double,
          circularScrollEase: Double, circularInvert: Bool,
@@ -108,6 +110,7 @@ struct TuneSettings: Codable, Equatable {
         self.holdCancelGrace = holdCancelGrace
         self.doubleTapWindow = doubleTapWindow
         self.spacesModeWindow = spacesModeWindow
+        self.pushToTalkTail = pushToTalkTail
         self.findCursorEnabled = findCursorEnabled
         self.focusFollowsCursor = focusFollowsCursor
         self.circularEnabled = circularEnabled

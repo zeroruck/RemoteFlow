@@ -137,6 +137,14 @@ final class ConfigLoaderTests: XCTestCase {
         XCTAssertEqual(shortHold.settings.holdThreshold, 0.15)
         let rewritten = try ConfigLoader.load(try ConfigWriter.serialize(shortHold))
         XCTAssertEqual(rewritten.settings.holdThreshold, 0.15)
+        XCTAssertEqual(defaults.settings.pushToTalkTail, 0.8)
+        let tail = try ConfigLoader.load("""
+        { "settings": { "defaultMode": "g", "pushToTalkTail": 1.2 },
+          "modes": { "g": {} } }
+        """)
+        XCTAssertEqual(tail.settings.pushToTalkTail, 1.2)
+        let tailRoundTrip = try ConfigLoader.load(try ConfigWriter.serialize(tail))
+        XCTAssertEqual(tailRoundTrip.settings.pushToTalkTail, 1.2)
     }
 
     func testInheritsCycleRejected() {

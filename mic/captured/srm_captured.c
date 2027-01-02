@@ -64,6 +64,8 @@ static void open_capture_log(void)
 {
     mkdir(LOG_DIR, 0755);
     chmod(LOG_DIR, 0755);
+    int driver_log = open(LOG_DIR "/driver.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (driver_log >= 0) { fchmod(driver_log, 0666); close(driver_log); }
     log_fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (log_fd >= 0) fchmod(log_fd, 0644);
 }

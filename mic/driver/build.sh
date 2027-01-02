@@ -54,8 +54,8 @@ clang -bundle -O2 \
     -o "$DRIVER/Contents/MacOS/$EXE"
 
 clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_test_writer.c -o srm_test_writer
-clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_capture_test.c \
-    -framework CoreFoundation -framework CoreAudio \
+clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_capture_test.c srm_mic_permission.m \
+    -framework CoreFoundation -framework CoreAudio -framework AVFoundation -framework Foundation \
     -o "$CAPTURE_APP/Contents/MacOS/SiriRemoteMicCaptureTest"
 clang -O2 -Wall -Wextra -Werror -arch "$ARCH" srm_usage_monitor.c \
     -framework CoreFoundation -framework CoreAudio \

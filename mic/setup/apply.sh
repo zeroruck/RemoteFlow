@@ -39,7 +39,11 @@ replaceDriver=1
 if [[ $1 == install && -d "$driver" ]] && codesign --verify --deep --strict "$driver"; then
     old=$(codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=//p')
     new=$(codesign -dvvv SiriRemoteMic.driver 2>&1 | sed -n 's/^CDHash=//p')
-    if [[ -n "$new" && $new == "$old" ]] && "$backup/new/srm_captured" --device; then replaceDriver=0; fi
+    echo "driver cdhash installed=${old:-none} package=${new:-none}"
+    if [[ -n "$new" && $new == "$old" ]] && "$backup/new/srm_captured" --device; then
+        replaceDriver=0
+        echo "driver unchanged; leaving the installed copy in place"
+    fi
 fi
 wasRunning=0
 if launchctl print "system/$label" >/dev/null 2>&1; then
@@ -51,7 +55,10 @@ for target in "$service" "$support" "$driver"; do
 done
 
 restart_audio() {
-    if (( replaceDriver )); then killall -TERM coreaudiod 2>/dev/null || true; fi
+    if (( replaceDriver )); then
+        echo "restarting coreaudiod"
+        killall -TERM coreaudiod 2>/dev/null || true
+    fi
 }
 rollback() {
     trap - EXIT INT TERM HUP
@@ -100,4 +107,25 @@ if [[ $1 == install ]]; then
 fi
 trap - EXIT INT TERM HUP
 if (( ! wasRunning )) && [[ $1 == install ]]; then rmdir "$backup" 2>/dev/null || true; fi
+if [[ $1 == install ]]; then
+    mkdir -p /Library/Logs/SiriRemoteMic
+    chmod 755 /Library/Logs/SiriRemoteMic
+    {
+        echo "$(date '+%Y-%m-%d %H:%M:%S') install complete"
+        echo "driver=$(stat -f '%Sm %N' -t '%Y-%m-%d %H:%M:%S' "$driver/Contents/MacOS/SiriRemoteMic")"
+        codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=/cdhash=/p'
+        echo "driver_replaced=$replaceDriver"
+        if (( replaceDriver )); then echo "coreaudiod_restarted=1"; else echo "coreaudiod_restarted=0"; fi
+    } >> /Library/Logs/SiriRemoteMic/install.log
+    installed=$(codesign -dvvv "$driver" 2>&1 | sed -n 's/^CDHash=//p')
+    packaged=$(codesign -dvvv SiriRemoteMic.driver 2>&1 | sed -n 's/^CDHash=//p')
+    if [[ -z "$installed" || "$installed" != "$packaged" ]]; then
+        echo "installed driver does not match the package" >&2
+        exit 1
+    fi
+    echo "installed driver matches the package"
+    chmod 644 /Library/Logs/SiriRemoteMic/install.log
+    : > /Library/Logs/SiriRemoteMic/driver.log
+    chmod 666 /Library/Logs/SiriRemoteMic/driver.log
+fi
 echo "RemoteFlow Mic $1 complete"

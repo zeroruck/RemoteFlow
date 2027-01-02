@@ -10,11 +10,14 @@
 #include <string.h>
 #include <unistd.h>
 
+extern int srm_request_microphone_access(void);
+
 typedef struct {
     double sumSquares;
     float peak;
     uint64_t sampleCount;
     uint64_t audibleSamples;
+    uint64_t nullInputs;
     _Atomic uint64_t observed;
 } CaptureStats;
 
@@ -33,7 +36,10 @@ static OSStatus capture_callback(AudioObjectID device,
     (void)outputTime;
 
     CaptureStats *stats = context;
-    if (input == NULL) { return noErr; }
+    if (input == NULL) {
+        stats->nullInputs += 1;
+        return noErr;
+    }
 
     for (UInt32 bufferIndex = 0; bufferIndex < input->mNumberBuffers; ++bufferIndex)
     {
@@ -100,6 +106,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "Siri Remote Mic not available as a 48 kHz mono input.\n");
         return 1;
     }
+    if (!srm_request_microphone_access())
+    {
+        fprintf(stderr, "Microphone permission is off for Siri Remote Mic Capture Test. Allow it in System Settings → Privacy & Security → Microphone, then run this again. macOS Dictation can still receive audio while this test reads silence.\n");
+        return 3;
+    }
+    printf("Opened SiriRemoteMic_UID device=%u with microphone permission.\n", device);
 
     CaptureStats stats = {0};
     AudioDeviceIOProcID callback = NULL;
@@ -155,9 +167,10 @@ int main(int argc, char **argv)
     AudioDeviceDestroyIOProcID(device, callback);
 
     const double rms = stats.sampleCount == 0 ? 0.0 : sqrt(stats.sumSquares / stats.sampleCount);
-    printf("samples=%llu rms=%.6f peak=%.6f audible_samples=%llu\n",
+    printf("samples=%llu rms=%.6f peak=%.6f audible_samples=%llu null_inputs=%llu\n",
            (unsigned long long)stats.sampleCount, rms, stats.peak,
-           (unsigned long long)stats.audibleSamples);
+           (unsigned long long)stats.audibleSamples,
+           (unsigned long long)stats.nullInputs);
     // Require sustained signal rather than a click when the device opens.
     if (!isfinite(rms) || rms < 0.0001 || stats.peak < 0.002f || stats.audibleSamples < 2400)
     {

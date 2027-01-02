@@ -28,6 +28,9 @@
 #include <notify.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
+#include <math.h>
+#include <string.h>
 #include "SiriRemoteMicIPC.h"
 
 //==================================================================================================
@@ -413,18 +416,44 @@ static Boolean gSRM_Playing = false;
 static int64_t gSRM_FadeStartTime = kSRM_FadeIdleTime;
 static Boolean gSRM_TestNamespace = false;
 
+static _Atomic uint64_t gSRM_FramesRead = 0;
+static _Atomic uint64_t gSRM_Underruns = 0;
+static _Atomic uint64_t gSRM_SilentCycles = 0;
+static _Atomic uint32_t gSRM_OutputPeak = 0;
+static dispatch_source_t gSRM_LogTimer = NULL;
+
+static void SRM_DriverLog(const char* format, ...)
+{
+    char message[512];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(message, sizeof message, format, arguments);
+    va_end(arguments);
+    syslog(LOG_NOTICE, "SiriRemoteMic: %s", message);
+    FILE* log = fopen("/Library/Logs/SiriRemoteMic/driver.log", "a");
+    if (log == NULL) { return; }
+    fprintf(log, "%s\n", message);
+    fclose(log);
+}
+
 static void SRM_AttachRing(SRMRingReader* r)
 {
     if (r->shm != NULL) { return; }
 
     int fd = shm_open(r->shmName, O_RDONLY, 0);
-    if (fd < 0) { return; }
+    if (fd < 0) {
+        SRM_DriverLog("shared memory %s is not open yet errno=%d", r->shmName, errno);
+        return;
+    }
     struct stat info;
+    memset(&info, 0, sizeof info);
     if (fstat(fd, &info) != 0 || info.st_size < (off_t)sizeof(SRMSharedMemory) ||
         !srm_ring_identity(&info, gSRM_TestNamespace ? geteuid() : 0,
                            getegid(), gSRM_TestNamespace ? 0600 : SRM_RING_MODE))
     {
-        syslog(LOG_NOTICE, "SiriRemoteMic: rejected untrusted shared memory");
+        SRM_DriverLog("rejected shared memory errno=%d uid=%d gid=%d mode=%o size=%lld egid=%d",
+                      errno, (int)info.st_uid, (int)info.st_gid, info.st_mode & 07777,
+                      (long long)info.st_size, (int)getegid());
         close(fd);
         return;
     }
@@ -448,7 +477,52 @@ static void SRM_AttachRing(SRMRingReader* r)
     r->gate = r->primeFrames;
     r->offset = 0;
     r->shm = m;
-    syslog(LOG_NOTICE, "SiriRemoteMic: shared-memory audio attached (%s)", r->shmName);
+    SRM_DriverLog("shared-memory audio attached (%s) write=%llu active=%u",
+                  r->shmName,
+                  (unsigned long long)atomic_load_explicit(&m->writeIndex, memory_order_acquire),
+                  atomic_load_explicit(&m->producerActive, memory_order_acquire));
+}
+
+static void SRM_LogReader(void)
+{
+    SRMRingReader* r = &gSRM_Remote;
+    uint64_t writeIndex = 0;
+    uint32_t active = 0;
+    if (r->shm != NULL) {
+        writeIndex = atomic_load_explicit(&r->shm->writeIndex, memory_order_acquire);
+        active = atomic_load_explicit(&r->shm->producerActive, memory_order_acquire);
+    }
+    uint32_t peakBits = atomic_load_explicit(&gSRM_OutputPeak, memory_order_relaxed);
+    float peak = 0;
+    memcpy(&peak, &peakBits, sizeof peak);
+    SRM_DriverLog("read frames=%llu underruns=%llu silent=%llu peak=%.4f attached=%d active=%u write=%llu consumed=%llu primed=%d",
+                  (unsigned long long)atomic_load_explicit(&gSRM_FramesRead, memory_order_relaxed),
+                  (unsigned long long)atomic_load_explicit(&gSRM_Underruns, memory_order_relaxed),
+                  (unsigned long long)atomic_load_explicit(&gSRM_SilentCycles, memory_order_relaxed),
+                  peak, r->shm != NULL, active,
+                  (unsigned long long)writeIndex,
+                  (unsigned long long)r->consumedTo, r->primed);
+}
+
+static void SRM_StartLogTimer(void)
+{
+    if (gSRM_LogTimer != NULL) { return; }
+    gSRM_LogTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                           dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_timer(gSRM_LogTimer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
+                              NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(gSRM_LogTimer, ^{
+        // Diagnostics only. Do not attach or reset the reader from this timer.
+        SRM_LogReader();
+    });
+    dispatch_resume(gSRM_LogTimer);
+}
+
+static void SRM_StopLogTimer(void)
+{
+    if (gSRM_LogTimer == NULL) { return; }
+    dispatch_source_cancel(gSRM_LogTimer);
+    gSRM_LogTimer = NULL;
 }
 
 static void SRM_ResetReaderSession(SRMRingReader* r)
@@ -582,6 +656,7 @@ static void SRM_RingRender(SRMRingReader* r, uint64_t w, int64_t inNow,
         // re-read of an already-served window never lands here: its whole window lies at or
         // below consumedTo <= w.)
         vDSP_vclr(outBuffer + (size_t)toRead * chans, 1, (inFrames - toRead) * chans);
+        atomic_fetch_add_explicit(&gSRM_Underruns, 1, memory_order_relaxed);
         r->primed = false;
         r->gate = r->reprimeFrames;
     }
@@ -597,13 +672,17 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
         gSRM_FadeStartTime = kSRM_FadeIdleTime;
         // Preserve the router's three-packet prebuffer while it is still unpublished.
         if (gMute_Master_Value || r->advanceSeen) { SRM_ResetReaderSession(r); }
+        atomic_fetch_add_explicit(&gSRM_SilentCycles, 1, memory_order_relaxed);
         vDSP_vclr(samples, 1, count);
         return;
     }
 
     const uint64_t written = SRM_RingObserve(r, now);
     const Boolean fresh = SRM_RingFresh(r, now);
-    const Boolean play = fresh && (gSRM_Playing || r->primed || written - r->consumedTo >= r->gate);
+    // After the remote stops, the writer stops advancing. Play whatever is still unread
+    // before treating the ring as stale, so the last decoded frames reach the client.
+    const Boolean buffered = written > r->consumedTo;
+    const Boolean play = (fresh || buffered) && (gSRM_Playing || r->primed || written - r->consumedTo >= r->gate);
     if (play != gSRM_Playing && now - gSRM_FadeStartTime >= kSRM_SourceFadeFrames)
     {
         gSRM_Playing = play;
@@ -612,8 +691,8 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
     const int64_t fadeAt = now - gSRM_FadeStartTime;
     if (!gSRM_Playing && fadeAt >= kSRM_SourceFadeFrames)
     {
-        // Once stale, discard queued speech rather than replaying it on the next press.
-        if (!fresh) { SRM_ResetReaderSession(r); }
+        // Once stale and fully drained, discard the session rather than replaying it later.
+        if (!fresh && !buffered) { SRM_ResetReaderSession(r); }
         vDSP_vclr(samples, 1, count);
         return;
     }
@@ -637,6 +716,7 @@ static void SRM_ReadRemote(SRMRingReader* r, int64_t now, UInt32 frames, Float32
     Float32 lo = -1.0f, hi = 1.0f;
     vDSP_vsmul(samples, 1, &gain, samples, 1, count);
     vDSP_vclip(samples, 1, &lo, &hi, samples, 1, count);
+    atomic_fetch_add_explicit(&gSRM_FramesRead, frames, memory_order_relaxed);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -4851,6 +4931,7 @@ static OSStatus	BlackHole_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
 
     // Attach the external audio source (our router). Safe to call repeatedly; no-op once mapped.
     SRM_AttachRing(&gSRM_Remote);
+    SRM_StartLogTimer();
 
     // First client of a session: start the timeline mapping fresh (no stale-backlog replay,
     // no mapping inherited from a previous session's timeline). Later clients must NOT reset —
@@ -4906,6 +4987,8 @@ static OSStatus	BlackHole_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjec
 #endif
     if (!gDevice_IOIsRunning && !gDevice2_IOIsRunning)
     {
+        SRM_StopLogTimer();
+        SRM_LogReader();
         SRM_DetachRing(&gSRM_Remote);
     }
 
